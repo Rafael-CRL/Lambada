@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { navigate } from '../app/router'
+import { goBack, navigate } from '../app/router'
 import { ensureAudioRunning, isAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
 import { LESSON } from '../config'
 import { cardsSeen, loadSettings, loadTrail, markCardsSeen, saveLessonResult, type Settings } from '../db/db'
 import { EMPTY_HUD, type Hud } from '../exercises/controller'
 import { startActivity, startLesson, startPractice } from '../exercises/start'
-import { activity, TOPIC_TITLE, type Timbre } from '../exercises/types'
+import { activity, activityLabel, type Timbre } from '../exercises/types'
 import { Button, cx, ProgressBar } from '../ui/controls'
 import { IconArrowRight, IconBook, IconHelp, IconPlay, IconRedo, IconX } from '../ui/icons'
 import { ConceptCards } from './ConceptCards'
@@ -16,12 +16,18 @@ import { accuracyOf, challengeTime, passes, seconds, type LessonResult, type Pra
 import { NotesSegment } from './NotesSegment'
 import { RhythmSegment } from './RhythmSegment'
 import { ScoreSegment } from './ScoreSegment'
+import { StudySegment } from './StudySegment'
+import { studyById } from '../guided/catalog'
 import type { SegmentHandle, SegmentProps } from './segments'
 
 type Phase = 'loading' | 'needs-gesture' | 'mic-error' | 'cards' | 'running' | 'between' | 'done'
 
 /** Cartão antes de um segmento que não é o primeiro (ex.: "no tempo" do violão). */
 function betweenCard(s: Segment): { title: string; detail?: string } {
+  if (s.kind === 'study') {
+    const study = studyById(s.study)
+    return { title: `No tempo · ${s.section ?? study?.title ?? ''}`, detail: `a linha do livro${study ? ` (Henrique Pinto, p. ${study.page})` : ''}, junto com o metrônomo` }
+  }
   if (s.kind === 'score' && s.content === 'repeat') return { title: 'No tempo', detail: 'toque cada nota junto com o metrônomo, uma por pulso' }
   if (s.kind === 'score') return { title: 'No tempo', detail: 'leia e responda junto com o metrônomo' }
   if (s.kind === 'rhythm') return { title: 'Ritmo' }
@@ -132,7 +138,7 @@ export function LessonScreen({ lessonId }: { lessonId: string }) {
     [seg, def],
   )
 
-  const leave = () => navigate({ name: 'topic', topic: unit.topic }, true)
+  const leave = () => goBack({ name: 'topic', topic: unit.topic })
   const again = () => startLesson(lessonId, true)
   // depois da última lição, a trilha desemboca na prática livre
   const goNext = () => (next ? startLesson(next.id, true) : startActivity(unit.topic === 'teoria' ? 'reading' : 'notes', true))
@@ -172,7 +178,7 @@ export function LessonScreen({ lessonId }: { lessonId: string }) {
 
   const stat = hud.stats[0]
   const progress = (seg + (hud.progress ?? 0)) / def.segments.length
-  const nextLabel = `próxima: ${next ? (next.unit === def.unit ? next.title : `${unitOf(next.id).title} · ${next.title}`) : unit.topic === 'teoria' ? 'Leitura' : 'Notas'}`
+  const nextLabel = `próxima: ${next ? (next.unit === def.unit ? next.title : `${unitOf(next.id).title} · ${next.title}`) : unit.topic === 'teoria' ? 'Leitura' : 'Leitura no violão'}`
   const limit = challengeTime(def)
   // o segmento só monta depois dos cartões (e continua montado no resultado, para o "+")
   const mounted = phase === 'running' || phase === 'done'
@@ -339,10 +345,9 @@ export function LessonScreen({ lessonId }: { lessonId: string }) {
   )
 }
 
-/** "Praticar › Leitura" */
+/** "Leitura e ritmo › Leitura" */
 function practiceName(p: Practice): string {
-  const a = activity(p.activity)
-  return `${TOPIC_TITLE[a.topic]} › ${a.title}`
+  return activityLabel(activity(p.activity)).replace(' · ', ' › ')
 }
 
 /**
@@ -358,5 +363,6 @@ function practiceText(outcome: 'passed' | 'missed' | 'slow'): string {
 function SegmentView({ segment, ...props }: { segment: Segment } & Omit<SegmentProps<never>, 'body'>) {
   if (segment.kind === 'notes') return <NotesSegment body={segment} {...props} />
   if (segment.kind === 'rhythm') return <RhythmSegment body={segment} {...props} />
+  if (segment.kind === 'study') return <StudySegment body={segment} {...props} />
   return <ScoreSegment body={segment} {...props} />
 }

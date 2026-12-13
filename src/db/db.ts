@@ -126,6 +126,15 @@ export function unlockKey(input: InputKind, scale: ScaleId): string {
 /** Onde o usuário parou: uma atividade ou uma lição de trilha. */
 export type LastPlace = { kind: 'activity'; id: ActivityId } | { kind: 'lesson'; id: string } | { kind: 'study'; id: string }
 
+/** Leitura: responder nos botões ou no violão (a lista abre com a última usada). */
+export type ReadingAnswer = 'buttons' | 'mic'
+export async function loadReadingAnswer(): Promise<ReadingAnswer> {
+  return (await db.meta.get('readingAnswer'))?.value === 'mic' ? 'mic' : 'buttons'
+}
+export async function saveReadingAnswer(answer: ReadingAnswer): Promise<void> {
+  await db.meta.put({ key: 'readingAnswer', value: answer })
+}
+
 export async function getLastPlace(): Promise<LastPlace | null> {
   const rec = await db.meta.get('lastActivity')
   const v = rec?.value

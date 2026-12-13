@@ -57,6 +57,10 @@ export interface ActivityDef {
   defaults: ActivityOptions
   /** fora da lista (código mantido) */
   hidden?: boolean
+  /** o mesmo exercício respondido de outro jeito (botões ↔ violão): fica fora da lista, a troca é dentro do exercício */
+  twin?: ActivityId
+  /** a lista mostra só um dos gêmeos */
+  unlisted?: boolean
   /** cartões de conceito: aparecem na primeira vez; o "?" reabre */
   cards?: string[]
 }
@@ -68,8 +72,9 @@ export const ACTIVITIES: ActivityDef[] = [
     id: 'reading',
     topic: 'pauta',
     title: 'Leitura',
-    hint: 'leia a nota e responda',
+    hint: 'leia a nota e responda nos botões ou no violão',
     input: 'buttons',
+    twin: 'notes',
     content: 'random',
     controls: ['map', 'notes', 'tempo', 'duration', 'sound', 'accidentals'],
     defaults: BASE,
@@ -103,16 +108,20 @@ export const ACTIVITIES: ActivityDef[] = [
     hint: 'as naturais em ordem, subindo e descendo',
     input: 'mic',
     content: 'scale',
+    // as linhas do Estudo guiado treinam o mesmo movimento, com música
+    hidden: true,
     controls: ['map', 'tempo'],
     defaults: BASE,
     cards: ['escalaViolao'],
   },
   {
     id: 'notes',
-    topic: 'violao',
-    title: 'Notas',
+    topic: 'pauta',
+    title: 'Leitura',
     hint: 'leia a nota na pauta e toque no violão',
     input: 'mic',
+    twin: 'reading',
+    unlisted: true,
     content: 'random',
     controls: ['map', 'strings', 'tempo', 'duration', 'accidentals'],
     defaults: BASE,
@@ -138,7 +147,12 @@ export function isActivityId(s: string | undefined): s is ActivityId {
 }
 
 // 'pauta' é a prática livre de leitura (notas e ritmo): o id ficou, o nome diz o que se faz ali
-export const TOPIC_TITLE: Record<Topic, string> = { teoria: 'Teoria musical', pauta: 'Praticar', violao: 'Violão' }
+export const TOPIC_TITLE: Record<Topic, string> = { teoria: 'Teoria musical', pauta: 'Leitura e ritmo', violao: 'Violão' }
+
+/** Nome do exercício com o tópico; a Leitura diz quando é no violão. */
+export function activityLabel(a: ActivityDef): string {
+  return `${TOPIC_TITLE[a.topic]} · ${a.title}${a.twin && a.input === 'mic' ? ' no violão' : ''}`
+}
 
 /** Configuração efetiva de uma sessão (o que o controlador lê). */
 export interface ExerciseConfig {
@@ -220,8 +234,7 @@ export function modeKey(c: ExerciseConfig): string {
 export function exerciseTitle(config: ExerciseConfig | LegacyConfig): string {
   if (!isScoreConfig(config)) return inputOf(config) === 'mic' ? 'Violão' : 'Pauta'
   if (config.guided) return `Estudo guiado · ${config.guided.title}`
-  const a = activity(config.activity)
-  return `${TOPIC_TITLE[a.topic]} · ${a.title}`
+  return activityLabel(activity(config.activity))
 }
 
 export function exerciseSubtitle(config: ExerciseConfig | LegacyConfig): string {

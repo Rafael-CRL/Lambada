@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
-import { navigate } from '../app/router'
+import { goBack, navigate } from '../app/router'
 import { ensureAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
 import { db, loadSettings, type Settings } from '../db/db'
@@ -13,6 +13,7 @@ import { Button, cx, ProgressBar, Segmented, Stepper } from '../ui/controls'
 import { IconArrowRight, IconPause, IconPlay, IconRedo, IconX } from '../ui/icons'
 import { excerpt, STUDIES, studyById } from './catalog'
 import { EMPTY_VIEW, GuidedController } from './controller'
+import { CountIn } from './CountIn'
 import { loadGuidedProgress, loadStudyOptions, normalizeOptions, saveGuidedResult, saveStudyOptions, type StudyOptions } from './progress'
 import { GuidedScore, type BarRange } from './Score'
 
@@ -165,8 +166,7 @@ export function StudyScreen({ id }: { id: string }) {
       setPhase('ready')
       return
     }
-    if (history.length > 1) history.back()
-    else navigate({ name: 'studies' })
+    goBack({ name: 'studies' })
   }
   const leave = () => navigate({ name: 'studies' })
   const active = phase === 'running' || phase === 'paused'
@@ -232,12 +232,7 @@ export function StudyScreen({ id }: { id: string }) {
         {phase === 'paused' && <span className="text-xs text-sub">{retry ? 'ou toque' : 'toque'} nos compassos para escolher um trecho</span>}
         {options && <Stepper label="BPM" value={options.bpm} min={30} max={200} step={5} format={(b) => `${b} bpm`} onChange={(bpm) => change({ bpm })} />}
         {!active && best?.bestBpm && <span className="text-xs text-sub">firme a {best.bestBpm} bpm</span>}
-        {view.countIn && active && <span className="flex items-baseline gap-3 px-2" role="status" aria-label={`Contagem: ${view.countIn.beat} de ${view.countIn.of}`}>
-          <span className="text-xs text-sub">contagem</span>
-          {Array.from({ length: view.countIn.of }, (_, i) => i + 1).map((n) => <span key={n} className={cx('w-5 text-center font-mono transition-all',
-            n === view.countIn!.beat ? 'text-3xl font-semibold text-accent' : n < view.countIn!.beat ? 'text-lg text-sub/40' : 'text-lg text-sub')}>{n}</span>)}
-          <span className="text-xs text-sub">→ 1ª nota</span>
-        </span>}
+        {view.countIn && active && <CountIn count={view.countIn} />}
         {active && !view.countIn && <span className="text-xs text-sub">compasso {view.bar + 1}/{study.bars.length}</span>}
       </div>
       <ProgressBar value={view.progress} />

@@ -1,7 +1,7 @@
 import { LESSON } from '../config'
 import type { CellId, Meter } from '../domain/rhythm'
 import type { RhythmBody, RhythmPart } from '../rhythm/items'
-import { upDown, type LessonDef, type NotesBody, type ScoreBody, type TrailTopic, type UnitDef } from './lessons'
+import { upDown, type LessonDef, type NotesBody, type ScoreBody, type StudyBody, type TrailTopic, type UnitDef } from './lessons'
 
 /**
  * Currículo. Teoria musical: notas e ritmo intercalados, do zero à leitura
@@ -298,8 +298,8 @@ function stringLesson(n: number): Omit<LessonDef, 'id' | 'unit'> {
   const own = STRING_NOTES[n]
   const before = [1, 2, 3, 4, 5, 6].filter((s) => s < n).flatMap((s) => STRING_NOTES[s])
   const body = notes(own, [intro(...own), pattern(upDown(own)), mix(own.length > 2 ? 9 : 8)], { input: 'mic', review: before })
-  // no tempo: cada nota da corda por um compasso, com o metrônomo
-  const inTime: ScoreBody = { kind: 'score', input: 'mic', content: 'repeat', cells: ['q'], pool: own, bpm: 60, bars: own.length }
+  // no tempo: a linha "mudanças de nota" desta corda no livro (Henrique Pinto), lida na partitura com o metrônomo
+  const inTime: StudyBody = { kind: 'study', input: 'mic', study: `corda-${n}`, section: 'mudanças de nota', bpm: 60 }
   return { title: `${n}ª corda`, cards: n === 1 ? ['corda1', 'dedos'] : [`corda${n}`], segments: [body, inTime] }
 }
 

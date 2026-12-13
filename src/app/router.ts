@@ -87,6 +87,12 @@ export function navigate(r: Route, replace = false) {
   window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
 
+/** Fechar uma tela: volta para onde se veio; sem histórico (link direto), vai para `fallback`. */
+export function goBack(fallback: Route) {
+  if (history.length > 1) history.back()
+  else navigate(fallback, true)
+}
+
 /** Inicia (ou reinicia) uma atividade; `run` força uma nova montagem. */
 export function play(activity: ActivityId, replace = false) {
   navigate({ name: 'play', activity, run: Date.now() }, replace)

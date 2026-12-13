@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { navigate } from '../app/router'
+import { goBack } from '../app/router'
 import { ensureAudioRunning, isAudioRunning } from '../audio/clock'
 import { LESSON } from '../config'
 import { loadSettings, saveActivityOptions, type Settings } from '../db/db'
@@ -90,7 +90,7 @@ export function RhythmPractice() {
     restart()
   }
 
-  const leave = () => navigate({ name: 'topic', topic: 'pauta' }, true)
+  const leave = () => goBack({ name: 'topic', topic: 'pauta' })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { navigate } from '../app/router'
+import { goBack, navigate } from '../app/router'
 import { ensureAudioRunning, isAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
-import { db, loadSettings, recordId, saveActivityOptions, saveSettings, type SessionRecord, type Settings } from '../db/db'
+import { db, loadSettings, recordId, saveActivityOptions, saveReadingAnswer, saveSettings, type SessionRecord, type Settings } from '../db/db'
 import { StudySession } from '../engine/session'
-import { Button, cx, ProgressBar } from '../ui/controls'
+import { Button, cx, ProgressBar, Segmented } from '../ui/controls'
 import { IconHelp, IconPause, IconPlay, IconRedo, IconX } from '../ui/icons'
 import { ConceptCards } from '../lessons/ConceptCards'
 import { useFirstCards } from '../lessons/useFirstCards'
@@ -19,7 +19,7 @@ import { parseNote } from '../domain/notes'
 import { staffStep } from '../domain/staff'
 import { NoteMap, type MapReach } from '../staff/NoteMap'
 import { StaffStage } from './stage'
-import { onceOptions, restartActivity } from './start'
+import { onceOptions, restartActivity, startActivity } from './start'
 import { activity, ALL_STRINGS, buildConfig, type ActivityId, type ExerciseConfig } from './types'
 
 type Phase = 'loading' | 'needs-gesture' | 'mic-error' | 'running' | 'paused'
@@ -228,7 +228,13 @@ export function ExerciseScreen({ activityId }: { activityId: ActivityId }) {
     c?.dispose()
     const rec = session ? await saveResult(session, configRef.current?.duration === 'infinite') : null
     if (rec?.id !== undefined && answered >= MIN_FOR_SUMMARY) navigate({ name: 'summary', id: rec.id }, true)
-    else navigate({ name: 'topic', topic: def.topic }, true)
+    else goBack({ name: 'topic', topic: def.topic })
+  }
+  /** Leitura: o mesmo exercício respondido nos botões ou no violão. */
+  const switchAnswer = (answer: 'buttons' | 'mic') => {
+    if (!def.twin || answer === input) return
+    void saveReadingAnswer(answer)
+    startActivity(def.twin, true)
   }
 
   const restart = () => restartActivity(activityId)
@@ -259,7 +265,21 @@ export function ExerciseScreen({ activityId }: { activityId: ActivityId }) {
   return (
     <div className="mx-auto flex h-dvh w-full max-w-5xl flex-col px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
       <header className="flex items-center gap-3">
-        <span className="flex-1 truncate text-sm text-sub">{def.title}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="truncate text-sm text-sub">{def.title}</span>
+          {def.twin && (
+            <Segmented<'buttons' | 'mic'>
+              size="sm"
+              label="Responder"
+              value={input === 'mic' ? 'mic' : 'buttons'}
+              onChange={switchAnswer}
+              options={[
+                { value: 'buttons', label: 'botões' },
+                { value: 'mic', label: 'violão' },
+              ]}
+            />
+          )}
+        </span>
         {stat && (
           <span className="tabular font-mono text-sm text-sub" title={stat.label}>
             <span className="text-text">{stat.value}</span>

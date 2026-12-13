@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { LESSON } from '../config'
 import { noteId, parseNote } from '../domain/notes'
 import { inStaffRange, staffStep } from '../domain/staff'
+import { studyById } from '../guided/catalog'
 import { rhythmItems } from '../rhythm/items'
 import { CARDS } from './cards'
 import { GUIDES } from './guides'
@@ -60,13 +61,28 @@ describe('currículo', () => {
   test('todas as notas cabem na pauta; acidentes só na unidade de acidentes', () => {
     for (const l of LESSONS)
       for (const s of l.segments) {
-        if (s.kind === 'rhythm') continue
+        if (s.kind === 'rhythm' || s.kind === 'study') continue
         for (const id of s.pool) {
           const n = lessonNote(id).note
           expect(inStaffRange(n), `${l.id}: ${id}`).toBe(true)
           if (l.unit !== 'acidentes') expect(n.acc, `${l.id}: ${id}`).toBe(0)
         }
       }
+  })
+
+  test('trechos do Estudo guiado existem, têm uma voz só e cabem na pauta', () => {
+    let found = 0
+    for (const l of LESSONS)
+      for (const s of l.segments) {
+        if (s.kind !== 'study') continue
+        found++
+        const study = studyById(s.study)
+        expect(study, `${l.id}: ${s.study}`).toBeDefined()
+        expect(study!.polyphonic, `${l.id}: ${s.study}`).toBeFalsy()
+        if (s.section) expect(study!.sections?.some((x) => x.title === s.section), `${l.id}: ${s.section}`).toBe(true)
+        for (const bar of study!.bars) for (const n of bar) if (n.note) expect(inStaffRange(parseNote(n.note)), `${l.id}: ${n.note}`).toBe(true)
+      }
+    expect(found).toBe(6)
   })
 
   test('todo trecho de ritmo se gera, e "complete o compasso" tem opções', () => {

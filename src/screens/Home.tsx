@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { navigate } from '../app/router'
 import { getLastPlace, loadTrail, type LastPlace, type TrailProgress } from '../db/db'
 import { startActivity, startGuidedStudy, startLesson } from '../exercises/start'
-import { activity, TOPIC_TITLE, type Topic } from '../exercises/types'
+import { activity, activityLabel, TOPIC_TITLE, type Topic } from '../exercises/types'
 import { isLessonId, lesson, nextLesson, unitOf } from '../lessons/curriculum'
 import { IconArrowRight } from '../ui/icons'
 import { studyById } from '../guided/catalog'
@@ -17,7 +17,7 @@ function resumeOf(last: LastPlace | null, trail: TrailProgress): { label: string
   }
   if (last.kind === 'activity') {
     const a = activity(last.id)
-    return a.hidden ? null : { label: `${TOPIC_TITLE[a.topic]} · ${a.title}`, go: () => startActivity(a.id) }
+    return a.hidden ? null : { label: activityLabel(a), go: () => startActivity(a.id) }
   }
   if (!isLessonId(last.id)) return null
   // lição feita: a próxima da trilha
@@ -36,7 +36,7 @@ export function Home() {
     <div className="flex min-h-[70dvh] flex-col items-center justify-center gap-10">
       <div className="grid w-full max-w-3xl gap-4 sm:grid-cols-2">
         <TopicTile topic="teoria" subtitle="do zero, passo a passo" art={<TheoryArt />} />
-        <TopicTile topic="pauta" subtitle="leitura e ritmo, à vontade" art={<StaffArt />} />
+        <TopicTile topic="pauta" subtitle="à vontade, fora da trilha" art={<StaffArt />} />
         <TopicTile topic="violao" subtitle="achar no braço" art={<FretArt />} />
         <button type="button" onClick={() => navigate({ name: 'studies' })} className="group flex aspect-[4/3] flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface">
           <span className="w-2/3 text-sub transition-colors duration-150 group-hover:text-accent"><StudyArt /></span>

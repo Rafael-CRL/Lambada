@@ -58,7 +58,19 @@ export interface ScoreBody {
   bars: number
 }
 
-export type Segment = NotesBody | RhythmBody | ScoreBody
+/**
+ * Uma linha do Estudo guiado (Henrique Pinto) dentro da lição: partitura fixa,
+ * no tempo, com o microfone. `section` toca só aquela parte do estudo.
+ */
+export interface StudyBody {
+  kind: 'study'
+  input: 'mic'
+  study: string
+  section?: string
+  bpm: number
+}
+
+export type Segment = NotesBody | RhythmBody | ScoreBody | StudyBody
 
 export type TrailTopic = 'teoria' | 'violao'
 

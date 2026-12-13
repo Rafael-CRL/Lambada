@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { navigate } from '../app/router'
+import { goBack } from '../app/router'
 import { ensureAudioRunning } from '../audio/clock'
 import { Microphone, micSupported } from '../audio/microphone'
 import { playNote } from '../audio/synth'
@@ -67,7 +67,7 @@ export function Explore() {
   }, [mic])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && navigate({ name: 'topic', topic: 'violao' })
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && goBack({ name: 'topic', topic: 'violao' })
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -89,7 +89,7 @@ export function Explore() {
         <span className="flex-1 truncate text-sm text-sub">Explorar</span>
         <button
           type="button"
-          onClick={() => navigate({ name: 'topic', topic: 'violao' })}
+          onClick={() => goBack({ name: 'topic', topic: 'violao' })}
           aria-label="Sair"
           title="Sair (esc)"
           className="grid size-10 place-items-center rounded-lg text-lg text-sub hover:bg-surface hover:text-text"

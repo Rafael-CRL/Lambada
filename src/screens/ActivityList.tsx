@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef } from 'react'
 import { navigate } from '../app/router'
-import { loadTrail, type TrailProgress } from '../db/db'
+import { loadReadingAnswer, loadTrail, type TrailProgress } from '../db/db'
 import { startActivity, startLesson, startPractice } from '../exercises/start'
-import { activity, ACTIVITIES, TOPIC_TITLE, type Topic } from '../exercises/types'
+import { activity, ACTIVITIES, TOPIC_TITLE, type ActivityId, type Topic } from '../exercises/types'
 import { topicUnits } from '../lessons/curriculum'
 import { guideOf } from '../lessons/guides'
 import { seconds, type UnitDef } from '../lessons/lessons'
@@ -26,10 +26,13 @@ export function unitNext(u: UnitDef, trail: TrailProgress) {
 /**
  * Lista curta do tópico. Clicar = começar. Teoria: as unidades da trilha, a
  * atual em destaque, e o caminho para a prática livre. Violão: a trilha e
- * as atividades. Praticar: as atividades.
+ * as atividades. Leitura e ritmo: as atividades (a Leitura abre com a resposta
+ * usada por último: botões ou violão).
  */
 export function ActivityList({ topic }: { topic: Topic }) {
-  const items = ACTIVITIES.filter((a) => a.topic === topic && !a.hidden)
+  const items = ACTIVITIES.filter((a) => a.topic === topic && !a.hidden && !a.unlisted)
+  const answer = useLiveQuery(loadReadingAnswer, [], 'buttons')
+  const open = (id: ActivityId) => startActivity(id === 'reading' && answer === 'mic' ? 'notes' : id)
   const trail = useLiveQuery(loadTrail, [], {})
   const units = topic === 'pauta' ? [] : topicUnits(topic)
   const current = units.find((u) => !unitDone(u, trail)) ?? null
@@ -46,7 +49,7 @@ export function ActivityList({ topic }: { topic: Topic }) {
             key={a.id}
             type="button"
             autoFocus={i === 0 && units.length === 0}
-            onClick={() => startActivity(a.id)}
+            onClick={() => open(a.id)}
             className={cx(ROW, 'rounded-xl bg-surface/60 transition-colors duration-150 hover:bg-surface')}
           >
             <Title title={a.title} hint={a.hint} />
@@ -60,7 +63,7 @@ export function ActivityList({ topic }: { topic: Topic }) {
 
 /** Quem segue a trilha precisa saber que a prática livre existe (e que não precisa voltar às lições para treinar). */
 function PracticeBar() {
-  const list = ACTIVITIES.filter((a) => a.topic === 'pauta' && !a.hidden)
+  const list = ACTIVITIES.filter((a) => a.topic === 'pauta' && !a.hidden && !a.unlisted)
   return (
     <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-4 py-3 text-sm">
       <span className="text-sub">Treinar à vontade, fora da trilha:</span>

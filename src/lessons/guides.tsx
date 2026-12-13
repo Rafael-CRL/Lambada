@@ -196,7 +196,7 @@ const NOTAS: Guide = {
             Nas lições, quando travar, use <b>ver a cola</b> (<Kbd>H</Kbd>): a nota não conta e volta mais tarde.
           </p>
           <p>
-            Depois da unidade, continue em <b>Praticar › Leitura</b>, com as notas da pauta.
+            Depois da unidade, continue em <b>Leitura e ritmo › Leitura</b>, com as notas da pauta.
           </p>
         </>
       ),
@@ -210,7 +210,7 @@ const TRAIN_RHYTHM: GuideSection = {
     <>
       <p>Marque o pulso com o pé e bata o ritmo com a mão. Conte em voz alta. Comece devagar: bater certo importa mais do que bater rápido.</p>
       <p>
-        Depois da unidade, continue em <b>Praticar › Ritmo</b>, alguns minutos por dia.
+        Depois da unidade, continue em <b>Leitura e ritmo › Ritmo</b>, alguns minutos por dia.
       </p>
     </>
   ),
@@ -410,7 +410,7 @@ export const GUIDES: Record<string, Guide> = {
         title: 'Como treinar',
         body: (
           <p>
-            Leia devagar, contando a partir da borda, até as notas ficarem conhecidas. Depois da unidade, continue em <b>Praticar › Leitura</b>, com as notas
+            Leia devagar, contando a partir da borda, até as notas ficarem conhecidas. Depois da unidade, continue em <b>Leitura e ritmo › Leitura</b>, com as notas
             suplementares.
           </p>
         ),
@@ -555,7 +555,7 @@ export const GUIDES: Record<string, Guide> = {
         body: (
           <p>
             Um andamento lento lido sem parar vale mais do que um rápido cheio de paradas. Na prática, suba o BPM só quando a leitura estiver sem esforço. Continue em{' '}
-            <b>Praticar › Leitura</b>, com o metrônomo.
+            <b>Leitura e ritmo › Leitura</b>, com o metrônomo.
           </p>
         ),
       },
@@ -613,7 +613,7 @@ export const GUIDES: Record<string, Guide> = {
         title: 'Como treinar',
         body: (
           <p>
-            Leia primeiro a nota natural, depois o sinal. Continue em <b>Praticar › Leitura</b>, com ♯♭ ligado.
+            Leia primeiro a nota natural, depois o sinal. Continue em <b>Leitura e ritmo › Leitura</b>, com ♯♭ ligado.
           </p>
         ),
       },
