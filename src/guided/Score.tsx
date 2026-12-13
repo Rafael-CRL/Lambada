@@ -72,11 +72,40 @@ interface SystemProps {
   ext: ReturnType<typeof extents>; section?: Section; voice: StudyVoice
   /** Letras dentro das cabeças: na primeira vez de cada nota nesta linha (ou em todas, com a ajuda aberta). */
   letters: boolean; onSection?: (section: Section) => void
+  /** Reinicia o trecho desta linha (a parte em que ela está) sem sair da prática. */
+  onRestart?: () => void
   activeBar: number | null; beat: number; marks: Record<string, Mark>
   selection: BarRange | null; onBar?: (index: number) => void
 }
 
-const System = memo(function System({ study, bars, first, units, step, guide, ext, section, voice, letters, onSection, activeBar, beat, marks, selection, onBar }: SystemProps) {
+/** Seta de reiniciar o trecho, logo depois do título da parte (ou sozinha, numa linha sem título). */
+function RestartArrow({ x, y, onClick }: { x: number; y: number; onClick: () => void }) {
+  return <g className="score-restart" transform={`translate(${x} ${y - 10})`} role="button" tabIndex={0} aria-label="Reiniciar trecho"
+    onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}>
+    <title>Reiniciar trecho</title>
+    <rect x={-3} y={-2} width={17} height={16} rx={4} />
+    <path d="M10.5 6a4.5 4.5 0 1 1-1.3-3.2M10.5 1v3.6H6.9" />
+  </g>
+}
+
+/** Título da parte; mede a largura para a seta ficar ao lado dele. */
+function SectionTitle({ section, y, onSection, onRestart }: { section?: Section; y: number; onSection?: (s: Section) => void; onRestart?: () => void }) {
+  const ref = useRef<SVGTextElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const w = ref.current?.getComputedTextLength?.() ?? 0
+    if (Math.abs(w - width) > 0.5) setWidth(w)
+  })
+  return <>
+    {section && <text ref={ref} x={2} y={y} className={cx('score-section', onSection && 'is-clickable')}
+      {...(onSection && { role: 'button', tabIndex: 0, onClick: () => onSection(section),
+        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSection(section) } } })}>
+      {section.title}{onSection && <title>{`Praticar só "${section.title}"`}</title>}</text>}
+    {onRestart && <RestartArrow x={section ? 2 + width + 7 : 3} y={y} onClick={onRestart} />}
+  </>
+}
+
+const System = memo(function System({ study, bars, first, units, step, guide, ext, section, voice, letters, onSection, onRestart, activeBar, beat, marks, selection, onBar }: SystemProps) {
   const header = HEADER + (first && !study.unmetered ? TIMESIG : 0)
   let x = header
   const placed = bars.map((index) => {
@@ -103,10 +132,7 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
   }
   return <svg viewBox={`0 ${ext.top} ${units} ${height}`} className="staff block h-auto w-full" role="img"
     aria-label={`Compassos ${bars[0] + 1} a ${bars[bars.length - 1] + 1}`}>
-    {section && <text x={2} y={ext.top + 10} className={cx('score-section', onSection && 'is-clickable')}
-      {...(onSection && { role: 'button', tabIndex: 0, onClick: () => onSection(section),
-        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSection(section) } } })}>
-      {section.title}{onSection && <title>{`Praticar só "${section.title}"`}</title>}</text>}
+    <SectionTitle section={section} y={ext.top + 10} onSection={onSection} onRestart={onRestart} />
     {placed.map(({ index, x: bx, width }) => {
       const selected = selection && index >= selection.from && index <= selection.to
       return <g key={`bg-${index}`}>
@@ -162,7 +188,7 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
   </svg>
 })
 
-export function GuidedScore({ study, view, guide, letters, running, marks, selection, onBar, onSection, focus, below, voice = 'both' }: {
+export function GuidedScore({ study, view, guide, letters, running, marks, selection, onBar, onSection, onRestart, focus, below, voice = 'both' }: {
   study: Study; view: GuidedView; guide: boolean; letters: boolean; running: boolean
   /** Voz praticada: a outra fica esmaecida. */
   voice?: StudyVoice
@@ -174,6 +200,8 @@ export function GuidedScore({ study, view, guide, letters, running, marks, selec
   marks: Record<string, Mark>
   /** Trecho escolhido e clique nos compassos (parado ou em pausa). */
   selection: BarRange | null; onBar?: (index: number) => void; onSection?: (section: Section) => void
+  /** Durante a prática: seta ao lado de cada trecho para recomeçá-lo ali mesmo. */
+  onRestart?: (range: BarRange) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 960, height: 480 })
@@ -214,12 +242,17 @@ export function GuidedScore({ study, view, guide, letters, running, marks, selec
   const currentRow = Math.max(0, systems.findIndex((s) => s.includes(view.bar)))
   const [start, count] = running ? [firstRow(currentRow, rows, systems.length), rows] : [0, systems.length]
   const sectionAt = (bars: number[]) => study.sections?.find((s) => s.from === bars[0])
+  // Trecho de cada linha: a parte em que ela está; sem partes, a própria linha.
+  const passageOf = (bars: number[]): BarRange => {
+    const s = study.sections?.find((x) => bars[0] >= x.from && bars[0] <= x.to)
+    return s ? { from: s.from, to: s.to } : { from: bars[0], to: bars[bars.length - 1] }
+  }
   return <div ref={box} className="flex flex-col gap-2">
     <div className="flex flex-col gap-2">
       {systems.slice(start, start + count).map((bars) => {
         const active = running && bars.includes(view.bar) && !view.done ? view.bar : null
         return <System key={bars[0]} study={study} bars={bars} first={bars[0] === 0} units={units} step={Math.min(step * 1.2, stepOf(bars, bars[0] === 0))} guide={guide} ext={ext}
-          section={sectionAt(bars)} voice={voice} letters={letters} onSection={onSection} activeBar={active} beat={view.beat} marks={marks} selection={selection} onBar={onBar} />
+          section={sectionAt(bars)} voice={voice} letters={letters} onSection={onSection} onRestart={onRestart && (() => onRestart(passageOf(bars)))} activeBar={active} beat={view.beat} marks={marks} selection={selection} onBar={onBar} />
       })}
     </div>
   </div>

@@ -104,17 +104,18 @@ export class GuidedController {
    * Volta ao início do trecho em que a prática está, sem perder o que veio antes:
    * as notas do trecho em diante são julgadas de novo e a contagem dá a entrada.
    */
-  rewind() {
+  rewind(range?: { from: number; to: number }) {
     if (!this.started || this.done) return
     const { order, meter } = this.d.study
     const visits = order.length * this.d.options.loops
-    let visit = Math.min(visits - 1, Math.floor(this.cursor / meter))
-    const passage = passageAt(this.d.study, order[visit % order.length])
-    while (visit > 0) {
-      const prev = order[(visit - 1) % order.length]
-      if (prev < passage.from || prev > passage.to || prev !== order[visit % order.length] - 1) break
-      visit--
-    }
+    const barAt = (v: number) => order[v % order.length]
+    const current = Math.min(visits - 1, Math.floor(this.cursor / meter))
+    const passage = range ?? passageAt(this.d.study, barAt(current))
+    const inside = (v: number) => barAt(v) >= passage.from && barAt(v) <= passage.to
+    // Início de uma passagem pelo trecho: a última até aqui, ou a primeira, se ainda não chegou nele.
+    const starts = Array.from({ length: visits }, (_, v) => v).filter((v) => inside(v) && !(v > 0 && inside(v - 1) && barAt(v - 1) === barAt(v) - 1))
+    if (!starts.length) return
+    const visit = starts.filter((v) => v <= current).at(-1) ?? starts[0]
     const from = visit * meter
     this.notes.forEach((n, i) => { if (n.at >= from) { this.judge.results.delete(i); this.judge.resolved.delete(i) } })
     this.stopSounds()

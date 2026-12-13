@@ -242,6 +242,28 @@
   text-decoration: underline;
   outline: none;
 }
+/* seta de reiniciar o trecho, ao lado do título da parte (durante a prática) */
+.score-restart {
+  cursor: pointer;
+  color: var(--color-accent);
+  outline: none;
+}
+.score-restart rect {
+  fill: var(--color-accent);
+  fill-opacity: 0;
+  transition: fill-opacity 0.15s;
+}
+.score-restart:hover rect,
+.score-restart:focus-visible rect {
+  fill-opacity: 0.16;
+}
+.score-restart path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 /* compasso clicável: um fundo leve ao passar o mouse mostra que dá para escolher o trecho */
 .score-bar-hit {
   fill: var(--color-accent);

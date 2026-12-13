@@ -10,8 +10,8 @@ import { FeedbackLine, FretHint } from '../exercises/parts'
 import { startGuidedStudy } from '../exercises/start'
 import { buildConfig } from '../exercises/types'
 import { Button, cx, ProgressBar, Segmented, Stepper } from '../ui/controls'
-import { IconArrowRight, IconPause, IconPlay, IconRedo, IconRewind, IconX } from '../ui/icons'
-import { excerpt, passageAt, STUDIES, studyById } from './catalog'
+import { IconArrowRight, IconPause, IconPlay, IconRedo, IconX } from '../ui/icons'
+import { excerpt, STUDIES, studyById } from './catalog'
 import { EMPTY_VIEW, GuidedController } from './controller'
 import { loadGuidedProgress, loadStudyOptions, normalizeOptions, saveGuidedResult, saveStudyOptions, type StudyOptions } from './progress'
 import { GuidedScore, type BarRange } from './Score'
@@ -149,9 +149,9 @@ export function StudyScreen({ id }: { id: string }) {
     else if (phaseRef.current === 'paused') { controller.current?.resume(); setPhase('running') }
   }
   /** Volta ao início do trecho atual na mesma prática: o que veio antes continua valendo. */
-  const rewind = () => {
+  const rewind = (range: BarRange) => {
     if (phaseRef.current !== 'running' && phaseRef.current !== 'paused') return
-    controller.current?.rewind()
+    controller.current?.rewind(range)
     setPhase('running')
   }
   /** Fecha a prática e volta à página do estudo; dali, volta para onde se veio. */
@@ -215,8 +215,6 @@ export function StudyScreen({ id }: { id: string }) {
   const best = options && options.voice !== 'both' ? progress?.voices?.[options.voice] : progress
   /** Em pausa: o trecho escolhido, ou os compassos que já tiveram erro. */
   const retry = phase === 'paused' ? selection ?? trouble : null
-  /** Trecho em que a prática está (a parte nomeada, ou a frase). */
-  const passage = active ? passageAt(study, view.bar) : null
   return <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-3 px-4 pb-6 sm:px-6">
     <header className="sticky top-0 z-10 -mx-4 flex flex-col gap-3 border-b border-line/50 bg-bg/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6">
       <div className="flex items-center gap-3">
@@ -229,7 +227,6 @@ export function StudyScreen({ id }: { id: string }) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {active ? <Button variant="primary" onClick={pause}>{phase === 'paused' ? <IconPlay /> : <IconPause />}{phase === 'paused' ? 'continuar' : 'pausar'}</Button> : <Button variant="primary" onClick={() => void start()} disabled={!options || phase === 'opening'}><IconPlay />{phase === 'opening' ? 'preparando…' : phase === 'done' ? 'de novo' : options?.mode === 'listen' ? 'ouvir' : 'começar'}</Button>}
-        {active && passage && <Button onClick={rewind} title="Volta ao início deste trecho, com contagem; o que veio antes continua valendo"><IconRewind />{passage.title ? `voltar ao início de ${passage.title}` : `voltar ao compasso ${passage.from + 1}`}</Button>}
         {active && <Button onClick={() => void start()} aria-label="Reiniciar estudo" title="Recomeçar do início"><IconRedo /></Button>}
         {retry && <Button onClick={() => { const r = retry; setSelection(r); void start(options, r) }}>{selection ? 'praticar' : 'repetir'} {rangeName(retry)}</Button>}
         {phase === 'paused' && <span className="text-xs text-sub">{retry ? 'ou toque' : 'toque'} nos compassos para escolher um trecho</span>}
@@ -289,6 +286,7 @@ export function StudyScreen({ id }: { id: string }) {
     <GuidedScore study={study} view={view} guide={guide} letters={letters} running={active} marks={marks} voice={options?.voice}
       selection={phase === 'running' ? null : selection} onBar={phase === 'running' ? undefined : clickBar}
       onSection={phase === 'running' ? undefined : (s) => choose(sectionOf(selection) === s ? null : { from: s.from, to: s.to })}
+      onRestart={active ? rewind : undefined}
       focus={last?.range ?? null} below={active ? (mic ? 260 : 16) : 64} />
     {/* Retorno do microfone embaixo, com altura fixa: a partitura não pula quando a dica aparece. */}
     {options?.mode === 'mic' && active && <div className="grid min-h-40 items-start gap-2 sm:grid-cols-[1fr_minmax(0,20rem)]">

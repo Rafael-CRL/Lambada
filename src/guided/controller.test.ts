@@ -175,3 +175,13 @@ test('voltar ao início do trecho no tempo livre: a próxima nota esperada é a 
   expect(s.controller.judge.attempts).toBe(16)
   s.controller.dispose()
 })
+
+test('reiniciar outro trecho pela seta: volta ao início dele e julga dali em diante de novo', () => {
+  const s = setup('corda-6', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
+  for (const n of s.controller.notes.slice(0, 36)) s.play(midiOf(parseNote(n.note!)) - 12)
+  // está em "mudanças de nota"; a seta de "pares" (compassos 5–8) volta à nota 16
+  s.controller.rewind({ from: 4, to: 7 })
+  expect(s.controller.judge.next).toBe(16)
+  expect(s.controller.judge.attempts).toBe(16)
+  s.controller.dispose()
+})

@@ -64,12 +64,6 @@ export const IconRedo = (p: P) => (
     <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
   </Icon>
 )
-/** Voltar ao início do trecho: seta para trás até a barra. */
-export const IconRewind = (p: P) => (
-  <Icon {...p}>
-    <path d="M5 5v14M19 6l-9 6 9 6z" />
-  </Icon>
-)
 export const IconArrowRight = (p: P) => (
   <Icon {...p}>
     <path d="M5 12h14M13 6l6 6-6 6" />
