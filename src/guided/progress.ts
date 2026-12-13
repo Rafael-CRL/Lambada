@@ -3,26 +3,34 @@ import type { Tempo } from '../exercises/types'
 import { currentStudyId, type Study } from './catalog'
 
 export type StudyMode = 'mic' | 'practice' | 'listen'
-export interface StudyOptions { bpm: number; tempo: Tempo; mode: StudyMode; loops: number }
+/** Nas peças a duas vozes: as duas juntas, ou só a de hastes para cima / para baixo. */
+export type StudyVoice = 'both' | 'upper' | 'bass'
+export interface StudyOptions { bpm: number; tempo: Tempo; mode: StudyMode; loops: number; voice: StudyVoice }
+export interface VoiceProgress { bestAccuracy?: number; bestBpm?: number }
 export interface StudyProgress {
   practiced: number
   bestAccuracy?: number
   bestBpm?: number
+  /** Peças a duas vozes: o domínio de cada voz; a peça só fica dominada com as duas. */
+  voices?: Partial<Record<'upper' | 'bass', VoiceProgress>>
   at: number
 }
 export type GuidedProgress = Record<string, StudyProgress>
 
 export function defaultOptions(study: Study): StudyOptions {
-  return { bpm: 60, tempo: study.polyphonic ? 'metronome' : 'free', mode: study.polyphonic ? 'practice' : 'mic', loops: 1 }
+  return { bpm: 60, tempo: study.polyphonic ? 'metronome' : 'free', mode: study.polyphonic ? 'practice' : 'mic', loops: 1, voice: 'both' }
 }
 export function normalizeOptions(study: Study, saved: Partial<StudyOptions>): StudyOptions {
   const defaults = defaultOptions(study)
   const mode = ['mic', 'practice', 'listen'].includes(saved.mode ?? '') ? saved.mode! : defaults.mode
+  const voice: StudyVoice = !study.polyphonic ? 'both' : saved.voice === 'upper' || saved.voice === 'bass' ? saved.voice : 'both'
   return {
     bpm: Number.isFinite(saved.bpm) ? Math.max(30, Math.min(200, saved.bpm!)) : defaults.bpm,
-    mode: study.polyphonic && mode === 'mic' ? 'practice' : mode,
-    tempo: mode !== 'mic' || study.polyphonic ? 'metronome' : saved.tempo === 'metronome' ? 'metronome' : 'free',
+    mode,
+    tempo: mode !== 'mic' ? 'metronome' : saved.tempo === 'metronome' ? 'metronome' : 'free',
     loops: [1, 2, 4].includes(saved.loops ?? 1) ? saved.loops ?? 1 : 1,
+    // O microfone ouve uma nota por vez: nas duas vozes juntas, ele confere a de cima.
+    voice: study.polyphonic && mode === 'mic' && voice === 'both' ? 'upper' : voice,
   }
 }
 export async function loadStudyOptions(study: Study): Promise<StudyOptions> {
@@ -60,11 +68,21 @@ export async function saveGuidedResult(id: string, options: StudyOptions, accura
     const prev = progress[id]
     const measured = options.mode === 'mic' && accuracy !== undefined && !partial
     const masteredBpm = measured && accuracy >= 0.9 && options.tempo === 'metronome' ? options.bpm : undefined
-    progress[id] = {
-      practiced: (prev?.practiced ?? 0) + 1,
-      at: Date.now(),
-      bestAccuracy: measured ? Math.max(prev?.bestAccuracy ?? 0, accuracy) : prev?.bestAccuracy,
-      bestBpm: masteredBpm === undefined ? prev?.bestBpm : Math.max(prev?.bestBpm ?? 0, masteredBpm),
+    const merge = (old: VoiceProgress | undefined): VoiceProgress => ({
+      bestAccuracy: measured ? Math.max(old?.bestAccuracy ?? 0, accuracy) : old?.bestAccuracy,
+      bestBpm: masteredBpm === undefined ? old?.bestBpm : Math.max(old?.bestBpm ?? 0, masteredBpm),
+    })
+    if (options.voice === 'both') {
+      progress[id] = { ...prev, practiced: (prev?.practiced ?? 0) + 1, at: Date.now(), ...merge(prev) }
+    } else {
+      // Cada voz guarda o seu; a peça vale o que a voz mais fraca já alcançou.
+      const voices = { ...prev?.voices, [options.voice]: merge(prev?.voices?.[options.voice]) }
+      const both = voices.upper && voices.bass
+      progress[id] = {
+        practiced: (prev?.practiced ?? 0) + 1, at: Date.now(), voices,
+        bestAccuracy: both && voices.upper!.bestAccuracy !== undefined && voices.bass!.bestAccuracy !== undefined ? Math.min(voices.upper!.bestAccuracy, voices.bass!.bestAccuracy) : undefined,
+        bestBpm: both && voices.upper!.bestBpm && voices.bass!.bestBpm ? Math.min(voices.upper!.bestBpm, voices.bass!.bestBpm) : undefined,
+      }
     }
     await db.meta.put({ key: 'guided-progress', value: progress })
   })

@@ -1,12 +1,18 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { midiOf, namePt, parseNote } from '../domain/notes'
 import { displayPosition } from '../domain/scales'
-import { barlineShapes, clefShape, naturalStemEnd, noteShapes, restShapes, staffLines, timeSigShapes, type Shape } from '../staff/geometry'
+import { staffStep } from '../domain/staff'
+import { barlineShapes, clefShape, naturalStemEnd, NOTEHEAD_W, noteShapes, restShapes, staffLines, timeSigShapes, yOfStep, type Shape } from '../staff/geometry'
 import { ShapeView } from '../staff/StaffSvg'
 import { cx } from '../ui/controls'
-import type { Study, WrittenNote } from './catalog'
+import type { Section, Study, WrittenNote } from './catalog'
 import type { GuidedView } from './controller'
+import type { StudyVoice } from './progress'
 import { BAR_PAD, firstRow, HEADER, scoreLayout, TIMESIG } from './pages'
+
+/** Letra da nota (A–G) e a altura sem acidente: a mesma nota na mesma linha só leva letra na primeira vez. */
+const letterOf = (note: string) => note[0]
+const pitchKey = (note: string) => note[0] + note.slice(-1)
 
 export type Mark = GuidedView['marks'][string]
 export interface BarRange { from: number; to: number }
@@ -48,18 +54,29 @@ function extents(study: Study, guide: boolean) {
   }
   const fingers = guide && study.bars.some((b) => b.some((n) => n.finger))
   const top = min - 8 - (fingers ? 14 : 0) - 14 // faixa dos números de compasso
-  const bottom = max + 6 + (guide ? 30 : 0)
+  const bottom = max + 6 + (guide ? 22 : 0)
   return { top, bottom, noteTop: min, noteBottom: max, fingers }
+}
+
+/** Cabeça um pouco maior, com a letra dentro: cheia (semínima, colcheia) ou vazada (mínima, semibreve). */
+function LetterHead({ y, hollow, letter }: { y: number; hollow: boolean; letter: string }) {
+  const cx0 = NOTEHEAD_W / 2
+  return <g className={cx('note-letter', hollow && 'is-hollow')}>
+    <ellipse cx={cx0} cy={y} rx={7.4} ry={5.9} transform={`rotate(-18 ${cx0} ${y})`} />
+    <text x={cx0} y={y + 3.6} textAnchor="middle">{letter}</text>
+  </g>
 }
 
 interface SystemProps {
   study: Study; bars: number[]; first: boolean; units: number; step: number; guide: boolean
-  ext: ReturnType<typeof extents>; section?: string
+  ext: ReturnType<typeof extents>; section?: Section; voice: StudyVoice
+  /** Letras dentro das cabeças: na primeira vez de cada nota nesta linha (ou em todas, com a ajuda aberta). */
+  letters: boolean; onSection?: (section: Section) => void
   activeBar: number | null; beat: number; marks: Record<string, Mark>
   selection: BarRange | null; onBar?: (index: number) => void
 }
 
-const System = memo(function System({ study, bars, first, units, step, guide, ext, section, activeBar, beat, marks, selection, onBar }: SystemProps) {
+const System = memo(function System({ study, bars, first, units, step, guide, ext, section, voice, letters, onSection, activeBar, beat, marks, selection, onBar }: SystemProps) {
   const header = HEADER + (first && !study.unmetered ? TIMESIG : 0)
   let x = header
   const placed = bars.map((index) => {
@@ -72,14 +89,29 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
   const height = ext.bottom - ext.top
   const repeatEnd = (index: number) => study.order.some((bar, i) => bar === index && study.order[i + 1] !== undefined && study.order[i + 1] <= bar)
   const repeatStart = (index: number) => index > 0 && study.order.some((bar, i) => study.order[i + 1] === index && bar >= index)
+  const lettered = new Set<string>()
+  if (letters || guide) {
+    const seen = new Set<string>()
+    for (const index of bars) {
+      const notes = study.bars[index].map((n, i) => ({ n, i })).filter(({ n }) => n.note).sort((a, b) => a.n.beat - b.n.beat)
+      for (const { n, i } of notes) {
+        const k = pitchKey(n.note!)
+        if (guide || !seen.has(k)) lettered.add(`${index}-${i}`)
+        seen.add(k)
+      }
+    }
+  }
   return <svg viewBox={`0 ${ext.top} ${units} ${height}`} className="staff block h-auto w-full" role="img"
     aria-label={`Compassos ${bars[0] + 1} a ${bars[bars.length - 1] + 1}`}>
-    {section && <text x={2} y={ext.top + 10} className="score-section">{section}</text>}
+    {section && <text x={2} y={ext.top + 10} className={cx('score-section', onSection && 'is-clickable')}
+      {...(onSection && { role: 'button', tabIndex: 0, onClick: () => onSection(section),
+        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSection(section) } } })}>
+      {section.title}{onSection && <title>{`Praticar só "${section.title}"`}</title>}</text>}
     {placed.map(({ index, x: bx, width }) => {
       const selected = selection && index >= selection.from && index <= selection.to
       return <g key={`bg-${index}`}>
         {selected && <rect x={bx} y={ext.noteTop - 4} width={width} height={ext.noteBottom - ext.noteTop + 8} rx={6} className="score-selected" />}
-        {onBar && <rect x={bx} y={ext.top} width={width} height={height} fill="transparent" className="cursor-pointer" onClick={() => onBar(index)}>
+        {onBar && <rect x={bx} y={ext.top + 14} width={width} height={height - 14} className="score-bar-hit" onClick={() => onBar(index)}>
           <title>{`Compasso ${index + 1}: clique para escolher um trecho`}</title>
         </rect>}
       </g>
@@ -113,14 +145,12 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
           const written = n.note ? parseNote(n.note) : null
           const position = n.position ?? (written ? displayPosition('solta', midiOf(written) - 12, true) : null)
           const mark = marks[key]
-          return <g key={key} transform={`translate(${bx + BAR_PAD.left + n.beat * step} 0)`} className={cx('note', mark && `is-${mark}`)}>
+          return <g key={key} transform={`translate(${bx + BAR_PAD.left + n.beat * step} 0)`} className={cx('note', mark && `is-${mark}`, voice !== 'both' && n.voice && n.voice !== voice && 'opacity-30')}>
             <title>{written ? `${namePt(written)}${position ? ` · ${position.string}ª corda, casa ${position.fret}` : ''}` : 'Pausa'}</title>
             {shapesOf(n, step, stem, beamTo(n)).map((s, j) => <ShapeView key={j} s={s} />)}
             {arpeggio && n.voice === 'bass' && written && noteShapes(written, { figure: 'eighth', stem, beamTo: (beamTo(n) ?? 0) * step }).filter((s) => s.part === 'stem' || s.part === 'beam').map((s, j) => <ShapeView key={`beam-${j}`} s={s} />)}
-            {guide && written && <>
-              <text className="note-label" x={6} y={ext.noteBottom + 18} textAnchor="middle">{namePt(written)}</text>
-              {position && <text className="note-label" x={6} y={ext.noteBottom + 31} textAnchor="middle" style={{ fontSize: 9 }}>{position.string}ª · {position.fret}</text>}
-            </>}
+            {lettered.has(key) && <LetterHead y={yOfStep(staffStep(written!))} hollow={n.figure === 'half' || n.figure === 'dotted-half' || n.figure === 'whole'} letter={letterOf(n.note!)} />}
+            {guide && position && <text className="note-label" x={6} y={ext.noteBottom + 18} textAnchor="middle" style={{ fontSize: 9 }}>{position.string}ª · {position.fret}</text>}
             {guide && ext.fingers && n.finger && <text className="note-label" x={6} y={ext.noteTop - 6} textAnchor="middle">{n.finger}</text>}
           </g>
         })
@@ -132,26 +162,27 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
   </svg>
 })
 
-export function GuidedScore({ study, view, guide, running, marks, selection, onBar, focus, below, anchor }: {
-  study: Study; view: GuidedView; guide: boolean; running: boolean
+export function GuidedScore({ study, view, guide, letters, running, marks, selection, onBar, onSection, focus, below, voice = 'both' }: {
+  study: Study; view: GuidedView; guide: boolean; letters: boolean; running: boolean
+  /** Voz praticada: a outra fica esmaecida. */
+  voice?: StudyVoice
   /** Trecho em prática: tocando, só as linhas dele aparecem. */
   focus: BarRange | null
   /** Espaço (px) reservado abaixo da partitura. */
   below: number
-  /** Compasso que deve ficar à vista quando parado (o trecho praticado, o primeiro erro). */
-  anchor?: number
   /** Marcas de acerto a mostrar (durante a prática: o compasso atual; depois: a revisão). */
   marks: Record<string, Mark>
-  selection: BarRange | null; onBar?: (index: number) => void
+  /** Trecho escolhido e clique nos compassos (parado ou em pausa). */
+  selection: BarRange | null; onBar?: (index: number) => void; onSection?: (section: Section) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 960, height: 480 })
-  const [manual, setManual] = useState(0)
   // Mede a largura e o espaço que sobra abaixo da partitura (o cabeçalho muda de altura entre as fases).
   useLayoutEffect(() => {
     const measure = () => {
       const el = box.current
-      if (!el) return
+      // largura 0 (elemento oculto, captura de tela): mantém a última medida
+      if (!el || el.clientWidth < 1) return
       const top = el.getBoundingClientRect().top + window.scrollY
       const next = { width: el.clientWidth, height: Math.max(140, window.innerHeight - top - below) }
       setSize((s) => Math.abs(s.width - next.width) > 1 || Math.abs(s.height - next.height) > 4 ? next : s)
@@ -175,30 +206,20 @@ export function GuidedScore({ study, view, guide, running, marks, selection, onB
     })
   }, [study, size, ext, running, focus])
   const { systems, rows, units } = layout
-  useEffect(() => {
-    if (anchor === undefined) return
-    const row = systems.findIndex((s) => s.includes(anchor))
-    if (row >= 0) setManual(firstRow(row, rows, systems.length))
-  }, [anchor, systems, rows])
   // Passo comum: as linhas mais curtas (fim de parte) não esticam além das cheias.
   const stepOf = (bars: number[], first: boolean) => (units - HEADER - (first && !study.unmetered ? TIMESIG : 0) - bars.length * (BAR_PAD.left + BAR_PAD.right))
     / bars.reduce((sum, b) => sum + weight(study, study.bars[b]), 0)
   const step = Math.min(...layout.systems.map((bars, i) => stepOf(bars, i === 0)))
-  const maxStart = Math.max(0, systems.length - rows)
+  // Parado: todas as linhas, e a página rola. Tocando: a linha atual e a seguinte, que avançam sozinhas.
   const currentRow = Math.max(0, systems.findIndex((s) => s.includes(view.bar)))
-  const start = running ? firstRow(currentRow, rows, systems.length) : Math.min(manual, maxStart)
-  const sectionAt = (bars: number[]) => study.sections?.find((s) => s.from === bars[0])?.title
+  const [start, count] = running ? [firstRow(currentRow, rows, systems.length), rows] : [0, systems.length]
+  const sectionAt = (bars: number[]) => study.sections?.find((s) => s.from === bars[0])
   return <div ref={box} className="flex flex-col gap-2">
-    {!running && maxStart > 0 && <div className="flex items-center justify-end gap-2 text-xs text-sub">
-      <button type="button" disabled={start === 0} onClick={() => setManual(Math.max(0, start - Math.max(1, rows - 1)))} className="rounded-lg px-3 py-2 hover:bg-surface disabled:opacity-40">‹ anterior</button>
-      <span>linhas {start + 1}–{start + rows} de {systems.length}</span>
-      <button type="button" disabled={start >= maxStart} onClick={() => setManual(Math.min(maxStart, start + Math.max(1, rows - 1)))} className="rounded-lg px-3 py-2 hover:bg-surface disabled:opacity-40">próxima ›</button>
-    </div>}
     <div className="flex flex-col gap-2">
-      {systems.slice(start, start + rows).map((bars) => {
+      {systems.slice(start, start + count).map((bars) => {
         const active = running && bars.includes(view.bar) && !view.done ? view.bar : null
         return <System key={bars[0]} study={study} bars={bars} first={bars[0] === 0} units={units} step={Math.min(step * 1.2, stepOf(bars, bars[0] === 0))} guide={guide} ext={ext}
-          section={sectionAt(bars)} activeBar={active} beat={view.beat} marks={marks} selection={running ? null : selection} onBar={running ? undefined : onBar} />
+          section={sectionAt(bars)} voice={voice} letters={letters} onSection={onSection} activeBar={active} beat={view.beat} marks={marks} selection={selection} onBar={onBar} />
       })}
     </div>
   </div>

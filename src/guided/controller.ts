@@ -17,17 +17,18 @@ export interface GuidedView {
   visit: number
   beat: number
   progress: number
-  countdown: number | null
+  /** Contagem antes da primeira nota, como o músico conta: tempo atual (0 = ainda não começou) de `of`. */
+  countIn: { beat: number; of: number } | null
   attempts: number
   correct: number
   feedback: Feedback | null
   fret: FretFeedback | null
   marks: Record<string, 'ok' | 'err' | 'oct'>
-  /** No fim: cada nota escrita com o pior resultado entre as voltas (repetições e ritornelos). */
+  /** Cada nota escrita com o pior resultado entre as voltas (repetições e ritornelos) até agora. */
   review: Record<string, 'ok' | 'err' | 'oct'>
   done: boolean
 }
-export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countdown: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, done: false }
+export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countIn: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, done: false }
 const MARK = { correct: 'ok', 'wrong-octave': 'oct', wrong: 'err' } as const
 const SEVERITY = { ok: 0, oct: 1, err: 2 }
 
@@ -60,9 +61,10 @@ export class GuidedController {
     this.totalBeats = length * d.options.loops
     this.notes = Array.from({ length: d.options.loops }, (_, lap) => score.map((n) => ({ ...n,
       at: n.at + lap * length, end: n.end + lap * length, visit: n.visit + lap * d.study.order.length,
-    }))).flat().filter((n) => n.note !== null)
+    }))).flat().filter((n) => n.note !== null && (d.options.voice === 'both' || n.voice === d.options.voice))
     this.judge = new GuidedJudge(this.notes, d.toleranceMs / 1000)
   }
+  private get count() { return this.d.study.unmetered ? 4 : this.d.study.meter }
   private get free() { return this.d.options.mode === 'mic' && this.d.options.tempo === 'free' }
   private get spb() { return 60 / this.d.options.bpm }
   private timeOf = (n: TimelineNote) => this.base + n.at * this.spb
@@ -71,7 +73,7 @@ export class GuidedController {
   start() {
     if (this.started) return
     this.started = true
-    const count = this.d.study.unmetered ? 4 : this.d.study.meter
+    const count = this.count
     this.base = this.clock.now() + (this.free ? 0 : count * this.spb + 0.15)
     this.readyAt = this.base
     if (!this.free) {
@@ -104,12 +106,14 @@ export class GuidedController {
     const target = this.notes[index]
     const events = this.d.mic?.poll(target ? midiOf(parseNote(target.note!)) - 12 : null) ?? []
     if (this.paused) return
+    let answered = false
     for (const event of events) {
       if (event.type !== 'note') continue
       const time = this.clock.fromApp(event.onsetTime)
       if (time < this.base) continue
       const answer = this.judge.answer(event.midi, time, this.free, this.timeOf)
       if (!answer) continue
+      answered = true
       const note = this.notes[answer.index]
       if (answer.first) this.d.session?.record(note.note!, answer.result, this.free ? Math.max(0, time - this.readyAt) : this.spb)
       if (answer.result === 'correct') {
@@ -141,19 +145,21 @@ export class GuidedController {
     const endTime = Math.max(this.base + this.totalBeats * this.spb,
       this.d.options.mode === 'mic' && last ? this.timeOf(last) + this.judge.tolerance + grace + 0.001 : -Infinity)
     const ended = this.free ? this.judge.next < 0 : now >= endTime
-    if (now - this.lastView >= 0.04 || ended) {
+    // Uma resposta atualiza a tela na hora: a pausa logo depois já mostra o erro na partitura.
+    if (now - this.lastView >= 0.04 || ended || answered) {
       this.lastView = now
       const visit = Math.min(this.d.study.order.length * this.d.options.loops - 1, Math.floor(beat / this.d.study.meter))
       const marks: GuidedView['marks'] = {}
       for (const [i, result] of this.judge.results) if (this.notes[i].visit === visit) marks[this.notes[i].key] = MARK[result]
       const review: GuidedView['review'] = {}
-      if (ended) for (const [i, result] of this.judge.results) {
+      for (const [i, result] of this.judge.results) {
         const key = this.notes[i].key
         if (!review[key] || SEVERITY[MARK[result]] > SEVERITY[review[key]]) review[key] = MARK[result]
       }
       this.d.onView({ bar: this.d.study.order[visit % this.d.study.order.length], visit, beat: beat % this.d.study.meter,
         progress: ended ? 1 : this.free ? this.judge.resolved.size / this.notes.length : beat / this.totalBeats,
-        countdown: !this.free && now < this.base ? Math.ceil((this.base - now) / this.spb) : null,
+        // Conta 1, 2, 3, 4 junto com os cliques; a primeira nota vem no "1" seguinte.
+        countIn: !this.free && now < this.base ? { beat: Math.max(0, Math.floor((now - (this.base - this.count * this.spb)) / this.spb + 1e-6) + 1), of: this.count } : null,
         attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, review, done: ended,
       })
     }

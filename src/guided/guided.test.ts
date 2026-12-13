@@ -136,29 +136,39 @@ describe('progresso e navegação', () => {
     await db.meta.put({ key: 'lastActivity', value: 'study:andante' })
     expect(await getLastPlace()).toEqual({ kind: 'study', id: 'andante' })
   })
-  test('opções por estudo; polifonia não habilita correção por microfone', async () => {
+  test('opções por estudo; na polifonia o microfone confere uma voz por vez', async () => {
     const s = studyById('andante')!
-    const options = normalizeOptions(s, { mode: 'mic', tempo: 'free', bpm: 75, loops: 2 })
-    expect(options).toEqual({ mode: 'practice', tempo: 'metronome', bpm: 75, loops: 2 })
+    expect(normalizeOptions(s, { mode: 'mic', tempo: 'free', bpm: 75, loops: 2, voice: 'both' }))
+      .toEqual({ mode: 'mic', tempo: 'free', bpm: 75, loops: 2, voice: 'upper' })
+    expect(normalizeOptions(s, { mode: 'listen', voice: 'bass' }).voice).toBe('bass')
+    expect(normalizeOptions(studyById('corda-6')!, { mode: 'mic', voice: 'bass' }).voice).toBe('both')
+    const options = normalizeOptions(s, { mode: 'mic', tempo: 'metronome', bpm: 75, loops: 2, voice: 'bass' })
     await saveStudyOptions(s.id, options)
     expect(await loadStudyOptions(s)).toEqual(options)
     expect((await loadStudyOptions(studyById('corda-6')!)).bpm).toBe(60)
   })
+  test('peça a duas vozes: cada voz guarda o seu domínio; a peça vale a voz mais fraca', async () => {
+    const options = { mode: 'mic' as const, tempo: 'metronome' as const, bpm: 70, loops: 1 }
+    await saveGuidedResult('andante', { ...options, voice: 'upper' }, 1)
+    expect((await loadGuidedProgress()).andante).toMatchObject({ practiced: 1, bestBpm: undefined, voices: { upper: { bestBpm: 70, bestAccuracy: 1 } } })
+    await saveGuidedResult('andante', { ...options, voice: 'bass', bpm: 60 }, 0.95)
+    expect((await loadGuidedProgress()).andante).toMatchObject({ practiced: 2, bestBpm: 60, bestAccuracy: 0.95 })
+  })
   test('ouvir não conta como prática; metrônomo sem mic não fabrica acerto', async () => {
-    await saveGuidedResult('andante', { mode: 'listen', tempo: 'metronome', bpm: 60, loops: 1 })
+    await saveGuidedResult('andante', { mode: 'listen', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
     expect(await loadGuidedProgress()).toEqual({})
-    await saveGuidedResult('andante', { mode: 'practice', tempo: 'metronome', bpm: 80, loops: 1 })
+    await saveGuidedResult('andante', { mode: 'practice', tempo: 'metronome', bpm: 80, loops: 1, voice: 'both' })
     expect((await loadGuidedProgress()).andante).toMatchObject({ practiced: 1, bestAccuracy: undefined, bestBpm: undefined })
   })
   test('BPM dominado exige microfone, tempo medido e pelo menos 90%', async () => {
-    const options = { mode: 'mic' as const, tempo: 'metronome' as const, bpm: 60, loops: 1 }
+    const options = { mode: 'mic' as const, tempo: 'metronome' as const, bpm: 60, loops: 1, voice: 'both' as const }
     await saveGuidedResult('corda-6', options, 0.9)
     await saveGuidedResult('corda-6', { ...options, bpm: 100 }, 0.8)
     await saveGuidedResult('corda-6', { ...options, tempo: 'free', bpm: 120 }, 1)
     expect((await loadGuidedProgress())['corda-6']).toMatchObject({ practiced: 3, bestBpm: 60, bestAccuracy: 1 })
   })
   test('trecho conta como prática, mas não mede domínio', async () => {
-    await saveGuidedResult('corda-5', { mode: 'mic', tempo: 'metronome', bpm: 90, loops: 1 }, 1, true)
+    await saveGuidedResult('corda-5', { mode: 'mic', tempo: 'metronome', bpm: 90, loops: 1, voice: 'both' }, 1, true)
     expect((await loadGuidedProgress())['corda-5']).toMatchObject({ practiced: 1, bestAccuracy: undefined, bestBpm: undefined })
   })
   test('progresso antigo: contagens somam na prática nova; acerto e BPM de uma linha não passam', () => {

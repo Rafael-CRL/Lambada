@@ -38,7 +38,7 @@ function setup(id: string | Study, options: StudyOptions) {
 }
 
 test('tempo livre: correção não soma outra tentativa; pausa não aceita nota', () => {
-  const s = setup(sharp6(), { mode: 'mic', tempo: 'free', bpm: 60, loops: 1 })
+  const s = setup(sharp6(), { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
   s.play(52)
   s.play(40)
   expect(s.record).toHaveBeenCalledTimes(1)
@@ -55,7 +55,7 @@ test('tempo livre: correção não soma outra tentativa; pausa não aceita nota'
 })
 
 test('200 bpm: aguarda a janela do último ataque e registra todas as notas perdidas', () => {
-  const s = setup(sharp6(), { mode: 'mic', tempo: 'metronome', bpm: 200, loops: 1 })
+  const s = setup(sharp6(), { mode: 'mic', tempo: 'metronome', bpm: 200, loops: 1, voice: 'both' })
   // quatro pulsos de contagem + folga; cinco notas e a pausa de troca de corda, 0,3 s cada
   const base = 100 + 4 * 0.3 + 0.15
   s.tick(base + 5 * 0.3)
@@ -68,7 +68,7 @@ test('200 bpm: aguarda a janela do último ataque e registra todas as notas perd
 })
 
 test('metrônomo mantém a última nota longa até o fim do compasso', () => {
-  const s = setup('corda-6', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 1 })
+  const s = setup('corda-6', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
   s.tick(104.15 + 49)
   expect(s.finish).not.toHaveBeenCalled()
   s.tick(104.15 + 52)
@@ -78,7 +78,7 @@ test('metrônomo mantém a última nota longa até o fim do compasso', () => {
 })
 
 test('escuta agenda duas vozes e as cancela ao pausar', () => {
-  const s = setup('andante', { mode: 'listen', tempo: 'metronome', bpm: 60, loops: 1 })
+  const s = setup('andante', { mode: 'listen', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
   s.tick(103.15)
   expect(scheduled.mock.calls.length).toBeGreaterThan(0)
   const stop = scheduled.mock.results.at(-1)!.value
@@ -92,7 +92,7 @@ test('escuta agenda duas vozes e as cancela ao pausar', () => {
 })
 
 test('duas voltas contêm toda a forma musical duas vezes', () => {
-  const s = setup('poco-andante-2', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 2 })
+  const s = setup('poco-andante-2', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 2, voice: 'both' })
   expect(s.controller.totalBeats).toBe(160)
   s.tick(102.15 + 80)
   expect(s.finish).not.toHaveBeenCalled()
@@ -102,10 +102,38 @@ test('duas voltas contêm toda a forma musical duas vezes', () => {
 })
 
 test('revisão no fim: cada nota escrita guarda o pior resultado entre as repetições', () => {
-  const s = setup(excerpt(studyById('corda-6')!, 0, 0), { mode: 'mic', tempo: 'free', bpm: 60, loops: 2 })
+  const s = setup(excerpt(studyById('corda-6')!, 0, 0), { mode: 'mic', tempo: 'free', bpm: 60, loops: 2, voice: 'both' })
   for (const midi of [40, 40, 40, 40, 40, 41, 40, 40, 40]) s.play(midi)
   expect(s.finish).toHaveBeenCalledTimes(1)
   const review = s.view.mock.calls.at(-1)![0].review
   expect(review).toEqual({ '0-0': 'ok', '0-1': 'err', '0-2': 'ok', '0-3': 'ok' })
+  s.controller.dispose()
+})
+
+test('uma voz por vez: o microfone só espera as notas da voz escolhida', () => {
+  const s = setup('andante', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'bass' })
+  expect(s.controller.notes.every((n) => n.voice === 'bass')).toBe(true)
+  expect(s.controller.notes).toHaveLength(16)
+  const upper = setup('andante', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'upper' })
+  expect(upper.controller.notes.every((n) => n.voice === 'upper')).toBe(true)
+  s.controller.dispose()
+  upper.controller.dispose()
+})
+
+test('em pausa, a revisão parcial já mostra onde houve erro', () => {
+  const s = setup(excerpt(studyById('corda-6')!, 0, 1), { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
+  for (const midi of [40, 41]) s.play(midi)
+  expect(s.finish).not.toHaveBeenCalled()
+  expect(s.view.mock.calls.at(-1)![0].review).toEqual({ '0-0': 'ok', '0-1': 'err' })
+  s.controller.dispose()
+})
+
+test('contagem 1-2-3-4 junto com os cliques; a primeira nota vem no 1 seguinte', () => {
+  const s = setup('corda-6', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
+  const count = () => s.view.mock.calls.at(-1)![0].countIn
+  expect(count()).toEqual({ beat: 0, of: 4 })
+  for (const beat of [1, 2, 3, 4]) { s.tick(100.15 + beat - 1 + 0.01); expect(count()).toEqual({ beat, of: 4 }) }
+  s.tick(104.16)
+  expect(count()).toBeNull()
   s.controller.dispose()
 })

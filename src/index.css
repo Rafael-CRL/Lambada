@@ -234,9 +234,52 @@
   font-weight: 600;
   fill: var(--color-accent);
 }
+.score-section.is-clickable {
+  cursor: pointer;
+}
+.score-section.is-clickable:hover,
+.score-section.is-clickable:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+/* compasso clicável: um fundo leve ao passar o mouse mostra que dá para escolher o trecho */
+.score-bar-hit {
+  fill: var(--color-accent);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.score-bar-hit:hover {
+  opacity: 0.07;
+}
 .score-selected {
   fill: var(--color-accent);
-  opacity: 0.12;
+  fill-opacity: 0.18;
+  stroke: var(--color-accent);
+  stroke-opacity: 0.6;
+  stroke-width: 1.5;
+}
+/* letra dentro da cabeça da nota: cabeça cheia com letra escura; vazada com contorno e letra na cor da nota */
+.note .note-letter {
+  pointer-events: none;
+}
+.note .note-letter ellipse {
+  stroke: none;
+}
+.note .note-letter text {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 800;
+  fill: var(--color-bg);
+  stroke: none;
+}
+.note .note-letter.is-hollow ellipse {
+  fill: var(--color-bg);
+  stroke: inherit;
+  stroke-width: 1.5;
+}
+.note .note-letter.is-hollow text {
+  fill: inherit;
 }
 
 /* ---------------------------------------------------------------- ritmo */

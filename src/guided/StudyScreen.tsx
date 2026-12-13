@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { navigate } from '../app/router'
 import { ensureAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
-import { loadSettings, type Settings } from '../db/db'
+import { db, loadSettings, type Settings } from '../db/db'
 import { StudySession } from '../engine/session'
 import { MicMeter } from '../exercises/MicMeter'
 import { FeedbackLine, FretHint } from '../exercises/parts'
 import { startGuidedStudy } from '../exercises/start'
 import { buildConfig } from '../exercises/types'
-import { Button, ProgressBar, Segmented, Stepper } from '../ui/controls'
+import { Button, cx, ProgressBar, Segmented, Stepper } from '../ui/controls'
 import { IconArrowRight, IconPause, IconPlay, IconRedo, IconX } from '../ui/icons'
 import { excerpt, STUDIES, studyById } from './catalog'
 import { EMPTY_VIEW, GuidedController } from './controller'
@@ -17,6 +17,7 @@ import { loadGuidedProgress, loadStudyOptions, normalizeOptions, saveGuidedResul
 import { GuidedScore, type BarRange } from './Score'
 
 type Phase = 'ready' | 'opening' | 'running' | 'paused' | 'done' | 'error'
+const LETTERS_KEY = 'guided-letters'
 
 export function StudyScreen({ id }: { id: string }) {
   const study = studyById(id)!
@@ -25,12 +26,15 @@ export function StudyScreen({ id }: { id: string }) {
   const [phase, setPhase] = useState<Phase>('ready')
   const [view, setView] = useState(EMPTY_VIEW)
   const [guide, setGuide] = useState(false)
+  /** Letras nas cabeças das notas: ajuste único, guardado para todos os estudos. */
+  const letters = useLiveQuery(async () => (await db.meta.get(LETTERS_KEY))?.value === true, [], false)
+  const toggleLetters = () => void db.meta.put({ key: LETTERS_KEY, value: !letters }).catch((e) => setError(`Não foi possível guardar o ajuste: ${String(e)}`))
   const [error, setError] = useState('')
   const [mic, setMic] = useState<Microphone | null>(null)
   const [selection, setSelection] = useState<BarRange | null>(null)
   /** Trecho e ajustes da última prática, para o resultado e as sugestões. */
   const [last, setLast] = useState<{ options: StudyOptions; range: BarRange | null } | null>(null)
-  const best = useLiveQuery(async () => (await loadGuidedProgress())[study.id], [study.id])
+  const progress = useLiveQuery(async () => (await loadGuidedProgress())[study.id], [study.id])
   const controller = useRef<GuidedController | null>(null)
   const cleanup = useRef<() => void>(() => {})
   const generation = useRef(0)
@@ -87,7 +91,8 @@ export function StudyScreen({ id }: { id: string }) {
       if (chosen.mode === 'mic') {
         opened = await Microphone.open(settings.audioDeviceId, settings.latencyMs)
         if (generation.current !== run) { opened.close(); return }
-        const pool = [...new Set(range ? practiced.order.flatMap((i) => study.bars[i].flatMap((n) => n.note ? [n.note] : [])) : study.bars.flatMap((b) => b.flatMap((n) => n.note ? [n.note] : [])))]
+        const played = (i: number) => study.bars[i].flatMap((n) => n.note && (chosen.voice === 'both' || n.voice === chosen.voice) ? [n.note] : [])
+        const pool = [...new Set(practiced.order.flatMap(played))]
         const config = { ...buildConfig('notes', { tempo: chosen.tempo, bpm: chosen.bpm }, 'solta'), pool, accidentals: pool.some((n) => /[#b]/.test(n)), guided: { id: study.id, title: study.title } }
         session = await StudySession.open(config, 'solta', config.accidentals)
         if (generation.current !== run) { release(); return }
@@ -127,9 +132,9 @@ export function StudyScreen({ id }: { id: string }) {
     setPhase('ready')
     return updated
   }
-  /** Muda o trecho; fora da prática não há nada a reiniciar. */
+  /** Muda o trecho; parado ou em pausa (para repetir só o que errou sem refazer tudo). */
   const choose = (range: BarRange | null) => {
-    if (active) return
+    if (phase === 'running' || phase === 'opening') return
     setSelection(range)
     if (phase === 'done') { setView(EMPTY_VIEW); setPhase('ready') }
   }
@@ -155,6 +160,7 @@ export function StudyScreen({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', key)
   })
 
+  const voiceName = { upper: 'voz de cima', bass: 'voz de baixo' } as const
   const sectionOf = (r: BarRange | null) => r && study.sections?.find((s) => s.from === r.from && s.to === r.to)
   const rangeName = (r: BarRange) => sectionOf(r)?.title ?? (r.from === r.to ? `compasso ${r.from + 1}` : `compassos ${r.from + 1}–${r.to + 1}`)
   const measured = last?.options.mode === 'mic' && view.attempts > 0
@@ -176,17 +182,25 @@ export function StudyScreen({ id }: { id: string }) {
     else if (accuracy >= 0.9 && o.tempo === 'free') suggestions.push({ label: `no tempo, ${o.bpm} bpm`, run: () => again({ tempo: 'metronome' }, range), primary: true })
     else if (accuracy >= 0.9) suggestions.push({ label: `subir para ${Math.min(200, o.bpm + 5)} bpm`, run: () => again({ bpm: Math.min(200, o.bpm + 5) }, range), primary: true })
     else if (accuracy < 0.6 && o.tempo === 'metronome' && o.bpm > 40) suggestions.push({ label: `mais devagar, ${o.bpm - 10} bpm`, run: () => again({ bpm: o.bpm - 10 }, range) })
+    if (accuracy >= 0.9 && !range && o.voice !== 'both') {
+      const other = o.voice === 'upper' ? 'bass' : 'upper'
+      suggestions.push({ label: `agora a ${voiceName[other]}`, run: () => again({ voice: other }, null) })
+    }
   }
   const advice = accuracy === undefined ? '' : accuracy >= 0.9
     ? last?.range ? 'Trecho resolvido. Junte de novo ao estudo inteiro.' : last?.options.tempo === 'free' ? 'As notas estão lidas. Agora com o pulso.' : 'Firme neste andamento. Suba um pouco.'
     : trouble ? `Os erros ficaram em ${rangeName(trouble)}: repita só esse trecho até sair limpo.` : ''
-  const marks = phase === 'done' ? view.review : active ? view.marks : {}
+  // Em pausa, a partitura mostra tudo o que já foi tocado: os erros ficam à vista para escolher o trecho.
+  const marks = phase === 'done' || phase === 'paused' ? view.review : active ? view.marks : {}
+  const best = options && options.voice !== 'both' ? progress?.voices?.[options.voice] : progress
+  /** Em pausa: o trecho escolhido, ou os compassos que já tiveram erro. */
+  const retry = phase === 'paused' ? selection ?? trouble : null
   return <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-3 px-4 pb-6 sm:px-6">
     <header className="sticky top-0 z-10 -mx-4 flex flex-col gap-3 border-b border-line/50 bg-bg/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs text-sub">Estudo guiado · p. {study.page}{study.author && ` · ${study.author}`}</p>
-          <h1 className="text-lg font-semibold">{study.title}{selection && <span className="font-normal text-sub"> · {rangeName(selection)}</span>}</h1>
+          <h1 className="text-lg font-semibold">{study.title}{options && options.voice !== 'both' && <span className="font-normal text-sub"> · {voiceName[options.voice]}</span>}{selection && <span className="font-normal text-sub"> · {rangeName(selection)}</span>}</h1>
         </div>
         {options?.mode === 'mic' && view.attempts > 0 && <span className="font-mono text-lg text-accent">{Math.round(view.correct / view.attempts * 100)}%</span>}
         <button type="button" onClick={leave} aria-label="Voltar aos estudos" title="Voltar aos estudos" className="grid size-11 shrink-0 place-items-center rounded-lg text-sub hover:bg-surface"><IconX /></button>
@@ -194,10 +208,17 @@ export function StudyScreen({ id }: { id: string }) {
       <div className="flex flex-wrap items-center gap-2">
         {active ? <Button variant="primary" onClick={pause}>{phase === 'paused' ? <IconPlay /> : <IconPause />}{phase === 'paused' ? 'continuar' : 'pausar'}</Button> : <Button variant="primary" onClick={() => void start()} disabled={!options || phase === 'opening'}><IconPlay />{phase === 'opening' ? 'preparando…' : phase === 'done' ? 'de novo' : options?.mode === 'listen' ? 'ouvir' : 'começar'}</Button>}
         {active && <Button onClick={() => void start()} aria-label="Reiniciar estudo"><IconRedo /></Button>}
+        {retry && <Button onClick={() => { const r = retry; setSelection(r); void start(options, r) }}>{selection ? 'praticar' : 'repetir'} {rangeName(retry)}</Button>}
+        {phase === 'paused' && <span className="text-xs text-sub">{retry ? 'ou toque' : 'toque'} nos compassos para escolher um trecho</span>}
         {options && <Stepper label="BPM" value={options.bpm} min={30} max={200} step={5} format={(b) => `${b} bpm`} onChange={(bpm) => change({ bpm })} />}
         {!active && best?.bestBpm && <span className="text-xs text-sub">firme a {best.bestBpm} bpm</span>}
-        {view.countdown !== null && active && <span className="px-2 font-mono text-xl text-accent" role="status">{view.countdown}</span>}
-        {active && view.countdown === null && <span className="text-xs text-sub">compasso {view.bar + 1}/{study.bars.length}</span>}
+        {view.countIn && active && <span className="flex items-baseline gap-3 px-2" role="status" aria-label={`Contagem: ${view.countIn.beat} de ${view.countIn.of}`}>
+          <span className="text-xs text-sub">contagem</span>
+          {Array.from({ length: view.countIn.of }, (_, i) => i + 1).map((n) => <span key={n} className={cx('w-5 text-center font-mono transition-all',
+            n === view.countIn!.beat ? 'text-3xl font-semibold text-accent' : n < view.countIn!.beat ? 'text-lg text-sub/40' : 'text-lg text-sub')}>{n}</span>)}
+          <span className="text-xs text-sub">→ 1ª nota</span>
+        </span>}
+        {active && !view.countIn && <span className="text-xs text-sub">compasso {view.bar + 1}/{study.bars.length}</span>}
       </div>
       <ProgressBar value={view.progress} />
     </header>
@@ -205,15 +226,20 @@ export function StudyScreen({ id }: { id: string }) {
       <p className="max-w-3xl text-sm leading-relaxed text-sub">{study.hint}</p>
       {study.form && <p className="text-xs text-sub">{study.form}</p>}
       {options && <div className="flex flex-wrap items-center gap-3">
-        <Segmented label="Como praticar" value={options.mode} onChange={(mode) => change({ mode })} size="sm" options={[
-          ...(!study.polyphonic ? [{ value: 'mic' as const, label: 'Microfone' }] : []),
-          { value: 'practice' as const, label: 'Só metrônomo' }, { value: 'listen' as const, label: 'Ouvir' },
+        <Segmented label="Como praticar" value={options.mode} onChange={(mode) => change({ mode, ...(study.polyphonic && mode === 'mic' && options.mode !== 'mic' ? { tempo: 'free' as const } : {}) })} size="sm" options={[
+          { value: 'mic' as const, label: 'Microfone' }, { value: 'practice' as const, label: 'Só metrônomo' }, { value: 'listen' as const, label: 'Ouvir' },
         ]} />
+        {study.polyphonic && <Segmented label="Voz" value={options.voice} onChange={(voice) => change({ voice })} size="sm" options={[
+          ...(options.mode !== 'mic' ? [{ value: 'both' as const, label: 'As duas' }] : []),
+          { value: 'upper' as const, label: 'Voz de cima' }, { value: 'bass' as const, label: 'Voz de baixo' },
+        ]} />}
         {options.mode === 'mic' && <Segmented label="Tempo" value={options.tempo} onChange={(tempo) => change({ tempo })} size="sm" options={[{ value: 'free', label: 'Livre' }, { value: 'metronome', label: 'No tempo' }]} />}
         <Segmented label="Voltas completas" value={String(options.loops)} onChange={(n) => change({ loops: Number(n) })} size="sm" options={[1, 2, 4].map((n) => ({ value: String(n), label: `${n}×` }))} />
+        <button type="button" aria-pressed={letters} onClick={toggleLetters} title="A letra da nota (A–G) aparece na primeira vez que cada nota surge em cada linha"
+          className={cx('rounded-lg px-3 py-2 text-xs hover:bg-surface hover:text-text', letters ? 'bg-surface text-text' : 'text-sub')}>letras nas notas</button>
         <button type="button" aria-pressed={guide} onClick={() => setGuide(!guide)} className="rounded-lg px-3 py-2 text-xs text-sub hover:bg-surface hover:text-text">{guide ? 'ocultar ajuda' : 'notas e posições'}</button>
       </div>}
-      <p className="text-xs leading-relaxed text-sub">{study.polyphonic ? 'Baixo e melodia soam juntos. Pratique com a pauta e o metrônomo; este trecho não recebe nota pelo microfone.' : options?.mode === 'mic' ? options.tempo === 'free' ? 'A pauta espera a nota certa, na oitava certa. O ritmo fica livre.' : 'Toque no pulso. O microfone confere a nota e o ataque; corda e dedos são indicações.' : options?.mode === 'listen' ? 'Ouça o exercício completo, incluindo as repetições.' : 'Toque acompanhando o cursor. A prática é registrada sem avaliação de acerto.'}</p>
+      <p className="text-xs leading-relaxed text-sub">{study.polyphonic && options?.mode === 'mic' ? `O microfone confere só a ${voiceName[options.voice === 'bass' ? 'bass' : 'upper']} (a outra fica clara na pauta). Toque só ela; depois, a outra. Juntas, as duas vozes não recebem correção.` : study.polyphonic && options?.voice === 'both' ? 'Baixo e melodia soam juntos. Para receber correção pelo microfone, pratique uma voz de cada vez.' : options?.mode === 'mic' ? options.tempo === 'free' ? 'A pauta espera a nota certa, na oitava certa. O ritmo fica livre.' : 'Toque no pulso. O microfone confere a nota e o ataque; corda e dedos são indicações.' : options?.mode === 'listen' ? 'Ouça o exercício completo, incluindo as repetições.' : 'Toque acompanhando o cursor. A prática é registrada sem avaliação de acerto.'}</p>
     </div>}
     {!active && <div className="flex flex-wrap items-center gap-2 text-xs text-sub">
       <span>Trecho:</span>
@@ -237,8 +263,10 @@ export function StudyScreen({ id }: { id: string }) {
         <Button variant="ghost" onClick={() => { setView(EMPTY_VIEW); setPhase('ready') }}>ajustes</Button>
       </div>
     </section>}
-    <GuidedScore study={study} view={view} guide={guide} running={active} marks={marks} selection={selection} onBar={clickBar}
-      focus={last?.range ?? null} below={active ? (mic ? 260 : 16) : 64} anchor={phase === 'done' ? trouble?.from ?? last?.range?.from : undefined} />
+    <GuidedScore study={study} view={view} guide={guide} letters={letters} running={active} marks={marks} voice={options?.voice}
+      selection={phase === 'running' ? null : selection} onBar={phase === 'running' ? undefined : clickBar}
+      onSection={phase === 'running' ? undefined : (s) => choose(sectionOf(selection) === s ? null : { from: s.from, to: s.to })}
+      focus={last?.range ?? null} below={active ? (mic ? 260 : 16) : 64} />
     {/* Retorno do microfone embaixo, com altura fixa: a partitura não pula quando a dica aparece. */}
     {options?.mode === 'mic' && active && <div className="grid min-h-40 items-start gap-2 sm:grid-cols-[1fr_minmax(0,20rem)]">
       <FeedbackLine fb={view.feedback} />
