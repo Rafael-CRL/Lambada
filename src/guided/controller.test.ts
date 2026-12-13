@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { TrackerEvent } from '../audio/tracker'
+import { midiOf, parseNote } from '../domain/notes'
 import { excerpt, studyById, type Study } from './catalog'
 import type { StudyOptions } from './progress'
 
@@ -135,5 +136,42 @@ test('contagem 1-2-3-4 junto com os cliques; a primeira nota vem no 1 seguinte',
   for (const beat of [1, 2, 3, 4]) { s.tick(100.15 + beat - 1 + 0.01); expect(count()).toEqual({ beat, of: 4 }) }
   s.tick(104.16)
   expect(count()).toBeNull()
+  s.controller.dispose()
+})
+
+test('voltar ao início do trecho: mantém o que veio antes, conta de novo e julga o trecho outra vez', () => {
+  const s = setup('corda-6', { mode: 'mic', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
+  const base = 104.15
+  // "mudanças de nota" começa no compasso 9 (batida 32); para no meio do compasso 10, tudo perdido até ali
+  s.tick(base + 38)
+  const before = s.controller.judge.results.size
+  expect(before).toBeGreaterThan(32)
+  s.controller.pause()
+  s.controller.rewind()
+  expect(s.controller.paused).toBe(false)
+  expect(s.controller.judge.results.size).toBe(32)
+  const view = () => s.view.mock.calls.at(-1)![0]
+  expect(view().countIn).toEqual({ beat: 0, of: 4 })
+  expect(view().bar).toBe(8)
+  const entry = base + 38 + 4 + 0.15
+  s.tick(entry - 0.5)
+  expect(view().countIn).toEqual({ beat: 4, of: 4 })
+  const first = s.controller.notes.findIndex((n) => n.at === 32)
+  s.tick(entry)
+  s.play(midiOf(parseNote(s.controller.notes[first].note!)) - 12)
+  expect(view().countIn).toBeNull()
+  expect(s.controller.judge.results.get(first)).toBe('correct')
+  expect(s.finish).not.toHaveBeenCalled()
+  s.controller.dispose()
+})
+
+test('voltar ao início do trecho no tempo livre: a próxima nota esperada é a primeira do trecho', () => {
+  const s = setup('corda-6', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
+  for (const n of s.controller.notes.slice(0, 18)) s.play(midiOf(parseNote(n.note!)) - 12)
+  expect(s.controller.judge.next).toBe(18)
+  s.controller.rewind()
+  // nota 18 está no compasso 5, primeiro de "pares" (notas 16 em diante)
+  expect(s.controller.judge.next).toBe(16)
+  expect(s.controller.judge.attempts).toBe(16)
   s.controller.dispose()
 })

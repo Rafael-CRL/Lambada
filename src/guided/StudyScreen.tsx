@@ -10,8 +10,8 @@ import { FeedbackLine, FretHint } from '../exercises/parts'
 import { startGuidedStudy } from '../exercises/start'
 import { buildConfig } from '../exercises/types'
 import { Button, cx, ProgressBar, Segmented, Stepper } from '../ui/controls'
-import { IconArrowRight, IconPause, IconPlay, IconRedo, IconX } from '../ui/icons'
-import { excerpt, STUDIES, studyById } from './catalog'
+import { IconArrowRight, IconPause, IconPlay, IconRedo, IconRewind, IconX } from '../ui/icons'
+import { excerpt, passageAt, STUDIES, studyById } from './catalog'
 import { EMPTY_VIEW, GuidedController } from './controller'
 import { loadGuidedProgress, loadStudyOptions, normalizeOptions, saveGuidedResult, saveStudyOptions, type StudyOptions } from './progress'
 import { GuidedScore, type BarRange } from './Score'
@@ -148,13 +148,33 @@ export function StudyScreen({ id }: { id: string }) {
     if (phaseRef.current === 'running') { controller.current?.pause(); setPhase('paused') }
     else if (phaseRef.current === 'paused') { controller.current?.resume(); setPhase('running') }
   }
+  /** Volta ao início do trecho atual na mesma prática: o que veio antes continua valendo. */
+  const rewind = () => {
+    if (phaseRef.current !== 'running' && phaseRef.current !== 'paused') return
+    controller.current?.rewind()
+    setPhase('running')
+  }
+  /** Fecha a prática e volta à página do estudo; dali, volta para onde se veio. */
+  const close = () => {
+    if (phase === 'running' || phase === 'paused' || phase === 'done') {
+      generation.current++
+      cleanup.current()
+      controller.current = null
+      setMic(null)
+      setView(EMPTY_VIEW)
+      setPhase('ready')
+      return
+    }
+    if (history.length > 1) history.back()
+    else navigate({ name: 'studies' })
+  }
   const leave = () => navigate({ name: 'studies' })
   const active = phase === 'running' || phase === 'paused'
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return
       if (e.key === ' ' && (phase === 'running' || phase === 'paused')) { e.preventDefault(); pause() }
-      if (e.key === 'Escape') { if (phase === 'running') pause(); else leave() }
+      if (e.key === 'Escape') { if (phase === 'running') pause(); else close() }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -195,6 +215,8 @@ export function StudyScreen({ id }: { id: string }) {
   const best = options && options.voice !== 'both' ? progress?.voices?.[options.voice] : progress
   /** Em pausa: o trecho escolhido, ou os compassos que já tiveram erro. */
   const retry = phase === 'paused' ? selection ?? trouble : null
+  /** Trecho em que a prática está (a parte nomeada, ou a frase). */
+  const passage = active ? passageAt(study, view.bar) : null
   return <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-3 px-4 pb-6 sm:px-6">
     <header className="sticky top-0 z-10 -mx-4 flex flex-col gap-3 border-b border-line/50 bg-bg/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6">
       <div className="flex items-center gap-3">
@@ -203,11 +225,12 @@ export function StudyScreen({ id }: { id: string }) {
           <h1 className="text-lg font-semibold">{study.title}{options && options.voice !== 'both' && <span className="font-normal text-sub"> · {voiceName[options.voice]}</span>}{selection && <span className="font-normal text-sub"> · {rangeName(selection)}</span>}</h1>
         </div>
         {options?.mode === 'mic' && view.attempts > 0 && <span className="font-mono text-lg text-accent">{Math.round(view.correct / view.attempts * 100)}%</span>}
-        <button type="button" onClick={leave} aria-label="Voltar aos estudos" title="Voltar aos estudos" className="grid size-11 shrink-0 place-items-center rounded-lg text-sub hover:bg-surface"><IconX /></button>
+        <button type="button" onClick={close} aria-label={active || phase === 'done' ? 'Fechar a prática' : 'Voltar'} title={active || phase === 'done' ? 'Fechar a prática' : 'Voltar'} className="grid size-11 shrink-0 place-items-center rounded-lg text-sub hover:bg-surface"><IconX /></button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {active ? <Button variant="primary" onClick={pause}>{phase === 'paused' ? <IconPlay /> : <IconPause />}{phase === 'paused' ? 'continuar' : 'pausar'}</Button> : <Button variant="primary" onClick={() => void start()} disabled={!options || phase === 'opening'}><IconPlay />{phase === 'opening' ? 'preparando…' : phase === 'done' ? 'de novo' : options?.mode === 'listen' ? 'ouvir' : 'começar'}</Button>}
-        {active && <Button onClick={() => void start()} aria-label="Reiniciar estudo"><IconRedo /></Button>}
+        {active && passage && <Button onClick={rewind} title="Volta ao início deste trecho, com contagem; o que veio antes continua valendo"><IconRewind />{passage.title ? `voltar ao início de ${passage.title}` : `voltar ao compasso ${passage.from + 1}`}</Button>}
+        {active && <Button onClick={() => void start()} aria-label="Reiniciar estudo" title="Recomeçar do início"><IconRedo /></Button>}
         {retry && <Button onClick={() => { const r = retry; setSelection(r); void start(options, r) }}>{selection ? 'praticar' : 'repetir'} {rangeName(retry)}</Button>}
         {phase === 'paused' && <span className="text-xs text-sub">{retry ? 'ou toque' : 'toque'} nos compassos para escolher um trecho</span>}
         {options && <Stepper label="BPM" value={options.bpm} min={30} max={200} step={5} format={(b) => `${b} bpm`} onChange={(bpm) => change({ bpm })} />}

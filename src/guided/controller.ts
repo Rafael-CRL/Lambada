@@ -8,7 +8,7 @@ import { displayPosition } from '../domain/scales'
 import type { StudySession } from '../engine/session'
 import type { Feedback, FretFeedback } from '../exercises/controller'
 import { ExerciseClock, FrameLoop } from '../exercises/stage'
-import { timeline, type Study, type TimelineNote } from './catalog'
+import { passageAt, timeline, type Study, type TimelineNote } from './catalog'
 import { GuidedJudge } from './judge'
 import type { StudyOptions } from './progress'
 
@@ -51,6 +51,10 @@ export class GuidedController {
   readonly judge: GuidedJudge
   readonly totalBeats: number
   private readyAt = 0
+  /** Tempo (em batidas) em que a prática (re)começa: 0, ou o início do trecho ao voltar. */
+  private from = 0
+  /** Quando essa batida soa: até lá, a tela mostra a contagem. */
+  private get entry() { return this.base + this.from * this.spb }
 
   constructor(private d: {
     study: Study; options: StudyOptions; mic: Microphone | null; session: StudySession | null;
@@ -96,6 +100,39 @@ export class GuidedController {
     this.clock.resume()
     this.metro?.start(this.clock.toApp(this.base), Math.ceil((this.clock.now() - this.base) / this.spb), this.totalBeats - 1)
   }
+  /**
+   * Volta ao início do trecho em que a prática está, sem perder o que veio antes:
+   * as notas do trecho em diante são julgadas de novo e a contagem dá a entrada.
+   */
+  rewind() {
+    if (!this.started || this.done) return
+    const { order, meter } = this.d.study
+    const visits = order.length * this.d.options.loops
+    let visit = Math.min(visits - 1, Math.floor(this.cursor / meter))
+    const passage = passageAt(this.d.study, order[visit % order.length])
+    while (visit > 0) {
+      const prev = order[(visit - 1) % order.length]
+      if (prev < passage.from || prev > passage.to || prev !== order[visit % order.length] - 1) break
+      visit--
+    }
+    const from = visit * meter
+    this.notes.forEach((n, i) => { if (n.at >= from) { this.judge.results.delete(i); this.judge.resolved.delete(i) } })
+    this.stopSounds()
+    if (this.paused) this.clock.resume()
+    this.feedback = null
+    this.fret = null
+    this.from = from
+    this.cursor = from
+    if (!this.free) {
+      this.base = this.clock.now() + this.count * this.spb + 0.15 - from * this.spb
+      this.metro?.start(this.clock.toApp(this.base), from - this.count, this.totalBeats - 1)
+    }
+    this.readyAt = this.entry
+    this.scheduled = this.notes.findIndex((n) => n.at >= from)
+    if (this.scheduled < 0) this.scheduled = this.notes.length
+    this.lastView = -Infinity
+    this.update()
+  }
   private stopSounds() { this.sounds.forEach((s) => s.stop()); this.sounds = [] }
 
   update() {
@@ -110,7 +147,7 @@ export class GuidedController {
     for (const event of events) {
       if (event.type !== 'note') continue
       const time = this.clock.fromApp(event.onsetTime)
-      if (time < this.base) continue
+      if (time < this.entry) continue
       const answer = this.judge.answer(event.midi, time, this.free, this.timeOf)
       if (!answer) continue
       answered = true
@@ -138,7 +175,7 @@ export class GuidedController {
       })
     }
     if (this.d.options.mode === 'listen') this.schedule()
-    const beat = this.free ? (this.notes[this.judge.next]?.at ?? this.totalBeats) : Math.max(0, (now - this.base) / this.spb)
+    const beat = this.free ? (this.notes[this.judge.next]?.at ?? this.totalBeats) : Math.max(this.from, (now - this.base) / this.spb)
     this.cursor = beat
     const last = this.notes[this.notes.length - 1]
     const grace = DETECTION.attackIgnore + DETECTION.stableTime + 0.12
@@ -159,7 +196,7 @@ export class GuidedController {
       this.d.onView({ bar: this.d.study.order[visit % this.d.study.order.length], visit, beat: beat % this.d.study.meter,
         progress: ended ? 1 : this.free ? this.judge.resolved.size / this.notes.length : beat / this.totalBeats,
         // Conta 1, 2, 3, 4 junto com os cliques; a primeira nota vem no "1" seguinte.
-        countIn: !this.free && now < this.base ? { beat: Math.max(0, Math.floor((now - (this.base - this.count * this.spb)) / this.spb + 1e-6) + 1), of: this.count } : null,
+        countIn: !this.free && now < this.entry ? { beat: Math.max(0, Math.floor((now - (this.entry - this.count * this.spb)) / this.spb + 1e-6) + 1), of: this.count } : null,
         attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, review, done: ended,
       })
     }

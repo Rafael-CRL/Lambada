@@ -196,6 +196,15 @@ export function currentStudyId(id: string): string {
 export function studyById(id: string): Study | undefined { const current = currentStudyId(id); return STUDIES.find((s) => s.id === current) }
 
 /** Só os compassos de um trecho, na ordem escrita, sem ritornelos. */
+/** Trecho em que um compasso está: a parte nomeada, ou a frase (grupo de compassos) quando o estudo não tem partes. */
+export function passageAt(study: Study, bar: number): { title: string | null; from: number; to: number } {
+  const section = study.sections?.find((s) => bar >= s.from && bar <= s.to)
+  if (section) return { title: section.title, from: section.from, to: section.to }
+  const size = study.phrase ?? 4
+  const from = bar - (bar % size)
+  return { title: null, from, to: Math.min(study.bars.length - 1, from + size - 1) }
+}
+
 export function excerpt(study: Study, from: number, to: number): Study {
   return { ...study, order: range(to - from + 1).map((i) => from + i) }
 }
