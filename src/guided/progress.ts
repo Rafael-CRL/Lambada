@@ -1,6 +1,6 @@
 import { db } from '../db/db'
 import type { Tempo } from '../exercises/types'
-import type { Study } from './catalog'
+import { currentStudyId, type Study } from './catalog'
 
 export type StudyMode = 'mic' | 'practice' | 'listen'
 export interface StudyOptions { bpm: number; tempo: Tempo; mode: StudyMode; loops: number }
@@ -32,16 +32,33 @@ export async function loadStudyOptions(study: Study): Promise<StudyOptions> {
 export async function saveStudyOptions(id: string, options: StudyOptions) {
   await db.meta.put({ key: `study-options:${id}`, value: options })
 }
-export async function loadGuidedProgress(): Promise<GuidedProgress> {
-  return (await db.meta.get('guided-progress'))?.value as GuidedProgress ?? {}
+/**
+ * Práticas de antes da fusão (uma por linha e por corda) somam-se à prática que as contém.
+ * Só a contagem passa: acerto e BPM de um trecho curto não valem para o estudo inteiro.
+ */
+export function migrateProgress(saved: GuidedProgress): GuidedProgress {
+  const out: GuidedProgress = {}
+  for (const [id, p] of Object.entries(saved)) {
+    const current = currentStudyId(id)
+    const own = current === id ? p : { practiced: p.practiced, at: p.at }
+    const prev = out[current]
+    out[current] = prev ? { ...(current === id ? own : prev), practiced: prev.practiced + p.practiced, at: Math.max(prev.at, p.at) } : own
+  }
+  return out
 }
-/** Ouvir não é praticar; prática sem avaliação nunca gera acerto ou BPM dominado. */
-export async function saveGuidedResult(id: string, options: StudyOptions, accuracy?: number) {
+export async function loadGuidedProgress(): Promise<GuidedProgress> {
+  return migrateProgress((await db.meta.get('guided-progress'))?.value as GuidedProgress ?? {})
+}
+/**
+ * Ouvir não é praticar; prática sem avaliação nunca gera acerto ou BPM dominado.
+ * Um trecho (`partial`) conta como prática, mas só o estudo inteiro mede domínio.
+ */
+export async function saveGuidedResult(id: string, options: StudyOptions, accuracy?: number, partial = false) {
   if (options.mode === 'listen') return
   await db.transaction('rw', db.meta, async () => {
     const progress = await loadGuidedProgress()
     const prev = progress[id]
-    const measured = options.mode === 'mic' && accuracy !== undefined
+    const measured = options.mode === 'mic' && accuracy !== undefined && !partial
     const masteredBpm = measured && accuracy >= 0.9 && options.tempo === 'metronome' ? options.bpm : undefined
     progress[id] = {
       practiced: (prev?.practiced ?? 0) + 1,

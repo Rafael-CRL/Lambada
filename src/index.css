@@ -220,6 +220,25 @@
   opacity: 0.2;
 }
 
+/* ---------------------------------------------------------------- partitura do Estudo guiado */
+
+.score-bar-number,
+.score-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--color-sub);
+}
+.score-section {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--color-accent);
+}
+.score-selected {
+  fill: var(--color-accent);
+  opacity: 0.12;
+}
+
 /* ---------------------------------------------------------------- ritmo */
 
 .staff .part-timesig {

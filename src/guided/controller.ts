@@ -23,9 +23,13 @@ export interface GuidedView {
   feedback: Feedback | null
   fret: FretFeedback | null
   marks: Record<string, 'ok' | 'err' | 'oct'>
+  /** No fim: cada nota escrita com o pior resultado entre as voltas (repetições e ritornelos). */
+  review: Record<string, 'ok' | 'err' | 'oct'>
   done: boolean
 }
-export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countdown: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, done: false }
+export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countdown: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, done: false }
+const MARK = { correct: 'ok', 'wrong-octave': 'oct', wrong: 'err' } as const
+const SEVERITY = { ok: 0, oct: 1, err: 2 }
 
 /** Partitura fixa: mesmo relógio, microfone e metrônomo das outras atividades. */
 export class GuidedController {
@@ -141,11 +145,16 @@ export class GuidedController {
       this.lastView = now
       const visit = Math.min(this.d.study.order.length * this.d.options.loops - 1, Math.floor(beat / this.d.study.meter))
       const marks: GuidedView['marks'] = {}
-      for (const [i, result] of this.judge.results) if (this.notes[i].visit === visit) marks[this.notes[i].key] = result === 'correct' ? 'ok' : result === 'wrong-octave' ? 'oct' : 'err'
+      for (const [i, result] of this.judge.results) if (this.notes[i].visit === visit) marks[this.notes[i].key] = MARK[result]
+      const review: GuidedView['review'] = {}
+      if (ended) for (const [i, result] of this.judge.results) {
+        const key = this.notes[i].key
+        if (!review[key] || SEVERITY[MARK[result]] > SEVERITY[review[key]]) review[key] = MARK[result]
+      }
       this.d.onView({ bar: this.d.study.order[visit % this.d.study.order.length], visit, beat: beat % this.d.study.meter,
         progress: ended ? 1 : this.free ? this.judge.resolved.size / this.notes.length : beat / this.totalBeats,
         countdown: !this.free && now < this.base ? Math.ceil((this.base - now) / this.spb) : null,
-        attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, done: ended,
+        attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, review, done: ended,
       })
     }
     if (ended) { this.done = true; this.loop.stop(); this.metro?.stop(); this.stopSounds(); this.d.onFinish() }

@@ -28,7 +28,14 @@ export interface Study {
   hint: string
   form?: string
   author?: string
+  /** Partes nomeadas (compassos de/até, inclusive): viram linhas da partitura e trechos para praticar. */
+  sections?: Section[]
+  /** Compassos por linha preferidos quando não há seções. */
+  phrase?: number
+  /** Indicações escritas sobre um compasso (Fine, D.C.). */
+  labels?: Record<number, string>
 }
+export interface Section { title: string; from: number; to: number }
 
 export const GROUPS = [
   { id: 'graves', title: '1. Cordas graves', pages: '26–27', hint: 'Polegar nas cordas 6, 5 e 4. Em cada corda: repetição, pares e mudanças de nota.' },
@@ -58,23 +65,30 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i)
 const twice = (n: number) => [...range(n), ...range(n)]
 const studies: Study[] = []
 
-// pp. 26–27 e 29–30: cada linha é uma prática independente, com seu ritornelo.
+// pp. 26–27 e 29–30: as três linhas de cada corda viram uma prática só, em degraus
+// (repetição → pares → mudanças de nota). O ritornelo de cada linha sai: quem quiser
+// insistir numa linha pratica o trecho dela.
 for (const string of [6, 5, 4, 3, 2, 1] as StringNum[]) {
   const notes = ({ 6: ['E3', 'F3', 'G3'], 5: ['A3', 'B3', 'C4'], 4: ['D4', 'E4', 'F4'], 3: ['G4', 'A4'], 2: ['B4', 'C5', 'D5'], 1: ['E5', 'F5', 'G5'] })[string]
   const patterns = string === 3
     ? ['0000|1111|0000|1111', '0011|0011|0101', '0101|0011|0101|0011']
     : ['0000|1111|2222|1111', '0022|1122|0022|1122', `0121|0212|0102|${string >= 4 ? '1210' : '0201'}`]
+  const bars: WrittenNote[][] = []
+  const sections: Section[] = []
   patterns.forEach((pattern, v) => {
-    const bars = pattern.split('|').map((p) => line([...p].map((n) => notes[Number(n)]).join(' '), string))
-    const n = bars.length
-    bars.push(line(`${notes[0]}:w`, string))
-    for (const bar of bars) bar.forEach((e, i) => { e.finger = string >= 4 ? 'p' : i % 2 ? 'm' : 'i' })
-    studies.push({
-      id: `corda-${string}-${v + 1}`, title: `${string}ª corda · ${['notas repetidas', 'notas em pares', 'mudanças de nota'][v]}`,
-      kind: 'exercise', group: string >= 4 ? 'graves' : 'agudas', page: string >= 5 ? 26 : string === 4 ? 27 : string === 3 ? 29 : 30,
-      meter: 4, bars, order: [...twice(n), n], form: 'Repita o trecho duas vezes e termine na nota longa.',
-      hint: string >= 4 ? 'Toque com o polegar. Mantenha o pulso nas mudanças de casa.' : 'Alterne i–m; apoie o polegar na 6ª corda. Os dedos são uma orientação para sua prática.',
-    })
+    const from = bars.length
+    bars.push(...pattern.split('|').map((p) => line([...p].map((n) => notes[Number(n)]).join(' '), string)))
+    sections.push({ title: ['notas repetidas', 'pares', 'mudanças de nota'][v], from, to: bars.length - 1 })
+  })
+  bars.push(line(`${notes[0]}:w`, string))
+  sections[2].to = bars.length - 1
+  for (const bar of bars) bar.forEach((e, i) => { e.finger = string >= 4 ? 'p' : i % 2 ? 'm' : 'i' })
+  studies.push({
+    id: `corda-${string}`, title: `${string}ª corda`,
+    kind: 'exercise', group: string >= 4 ? 'graves' : 'agudas', page: string >= 5 ? 26 : string === 4 ? 27 : string === 3 ? 29 : 30,
+    meter: 4, bars, order: range(bars.length), sections,
+    form: 'Três linhas que ficam mais difíceis: notas repetidas, pares e mudanças de nota. A última é a que treina a leitura.',
+    hint: string >= 4 ? 'Toque com o polegar. Mantenha o pulso nas mudanças de casa.' : 'Alterne i–m; apoie o polegar na 6ª corda. Os dedos são uma orientação para sua prática.',
   })
 }
 
@@ -88,6 +102,7 @@ addLines('graves-combinadas', '6ª, 5ª e 4ª cordas · combinadas', 'graves', 2
 addLines('agudas-combinadas', '3ª, 2ª e 1ª cordas · combinadas', 'agudas', 31,
   'G4 G4 A4 B4 | C5:h B4:h | C5 C5 D5 E5 | C5:h G4:h | G4 G4 A4 B4 | C5 D5 E5 F5 | G5 F5 E5 D5 | C5:h r:h | C5 G4 C5 E5 | G5 G5 F5 E5 | D5 F5 E5 D5 | C5:h G4:h | C5 G4 C5 E5 | G5 G5 F5 E5 | D5 F5 E5 D5 | C5:h r:h',
   'Observe as mínimas e as pausas. Alterne os dedos e mantenha as trocas entre cordas regulares.', true)
+studies[studies.length - 1].sections = [{ title: 'parte 1', from: 0, to: 7 }, { title: 'parte 2', from: 8, to: 15 }]
 
 function arpeggio(bass: string, upper: string[], meter: number): WrittenNote[] {
   const low = line(`${bass}:${meter === 3 ? 'dh' : 'h'}`, undefined, 'bass')[0]
@@ -109,24 +124,33 @@ for (const variant of [1, 2]) {
     hint: 'Sustente o baixo por dois pulsos. As três notas agudas entram entre os pulsos, em colcheias.' })
 }
 
-// pp. 32–33: exemplos por corda, sem compasso impresso. A unidade de prática é a semínima.
+// pp. 32–33: exemplos por corda, sem compasso impresso. Cada corda é um compasso
+// (barra = troca de corda) e uma pausa dá tempo de levar a mão à corda seguinte.
 const sharp: Record<StringNum, string> = { 6: 'E3 F3 F#3 G3 G#3', 5: 'A3 A#3 B3 C4 C#4', 4: 'D4 D#4 E4 F4 F#4', 3: 'G4 G#4 A4 A#4', 2: 'B4 C5 C#5 D5 D#5', 1: 'E5 F5 F#5 G5 G#5' }
 const flat: Record<StringNum, string> = { 1: 'Ab5 G5 Gb5 F5 E5', 2: 'Eb5 D5 Db5 C5 B4', 3: 'Bb4 A4 Ab4 G4', 4: 'Gb4 F4 E4 Eb4 D4', 5: 'Db4 C4 B3 Bb3 A3', 6: 'Ab3 G3 Gb3 F3 E3' }
 const cancelSharp: Record<StringNum, string> = { 6: 'F3 F#3 F3! G3 G#3 G3!', 5: 'A3 A#3 A3! C4 C#4 C4!', 4: 'D4 D#4 D4! F4 F#4 F4!', 3: 'G4 G#4 G4! A4 A#4 A4!', 2: 'C5 C#5 C5! D5 D#5 D5!', 1: 'F5 F#5 F5! G5 G#5 G5!' }
 const cancelFlat: Record<StringNum, string> = { 1: 'G5 Gb5 G5! F5 Fb5 F5!', 2: 'D5 Db5 D5! C5 Cb5 C5!', 3: 'B4 Bb4 B4! A4 Ab4 A4!', 4: 'F4 Fb4 F4! E4 Eb4 E4!', 5: 'C4 Cb4 C4! B3 Bb3 B3!', 6: 'G3 Gb3 G3! F3 Fb3 F3!' }
-for (const [id, title, data, page, strings] of [
-  ['sustenidos', 'Sustenidos', sharp, 32, [6, 5, 4, 3, 2, 1]],
-  ['bemois', 'Bemóis', flat, 32, [1, 2, 3, 4, 5, 6]],
-  ['bequadro-sustenido', 'Bequadro após ♯', cancelSharp, 33, [6, 5, 4, 3, 2, 1]],
-  ['bequadro-bemol', 'Bequadro após ♭', cancelFlat, 33, [1, 2, 3, 4, 5, 6]],
+const ASCENDING: StringNum[] = [6, 5, 4, 3, 2, 1]
+const DESCENDING: StringNum[] = [1, 2, 3, 4, 5, 6]
+for (const [id, title, page, meter, parts, hint] of [
+  ['sustenidos-bemois', 'Sustenidos e bemóis', 32, 6, [['♯ sobe uma casa', sharp, ASCENDING], ['♭ desce uma casa', flat, DESCENDING]],
+    'Percorra as casas na mesma corda: cada ♯ é a casa seguinte, cada ♭ a anterior. A pausa no fim de cada corda é para trocar de corda.'],
+  ['bequadros', 'Bequadro', 33, 7, [['♮ depois do ♯', cancelSharp, ASCENDING], ['♮ depois do ♭', cancelFlat, DESCENDING]],
+    'A nota com ♮ volta à altura natural, na mesma corda. A pausa no fim de cada corda é para trocar de corda.'],
 ] as const) {
-  for (const string of strings) {
-    const notes = line(data[string], string)
-    notes.forEach((e, i) => { e.finger = string >= 4 ? 'p' : i % 2 ? 'm' : 'i' })
-    studies.push({ id: `${id}-${string}`, title: `${title} · ${string}ª corda`, group: 'alteracoes', kind: 'exercise', page,
-      meter: notes.length, unmetered: true, bars: [notes], order: [0],
-      hint: id.startsWith('bequadro') ? 'A nota com ♮ volta à altura natural. Confira a casa indicada para manter a mesma corda.' : 'Percorra as casas indicadas na mesma corda. Cada nota vale um pulso; o exemplo do livro não tem compasso.' })
+  const bars: WrittenNote[][] = []
+  const sections: Section[] = []
+  for (const [part, data, strings] of parts) {
+    const from = bars.length
+    for (const string of strings) {
+      const notes = line(data[string], string)
+      notes.forEach((e, i) => { e.finger = string >= 4 ? 'p' : i % 2 ? 'm' : 'i' })
+      const rest = meter - notes.length
+      bars.push([...notes, ...line(rest === 2 ? 'r:h' : 'r').map((r) => ({ ...r, beat: notes.length }))])
+    }
+    sections.push({ title: part, from, to: bars.length - 1 })
   }
+  studies.push({ id, title, group: 'alteracoes', kind: 'exercise', page, meter, unmetered: true, bars, order: range(bars.length), sections, phrase: 3, hint })
 }
 
 const andante = [
@@ -141,6 +165,7 @@ const andante = [
 ]
 andante.forEach((b) => b.filter((e) => e.voice === 'upper').forEach((e, i) => { e.finger = i % 2 ? 'm' : 'i' }))
 studies.push({ id: 'andante', title: 'Andante', group: 'repertorio', kind: 'piece', page: 34, meter: 3, bars: andante, order: twice(8), polyphonic: true,
+  sections: [{ title: 'frase 1', from: 0, to: 3 }, { title: 'frase 2', from: 4, to: 7 }],
   hint: 'Sustente o baixo por três pulsos e mantenha as colcheias regulares. No último compasso, baixo e melodia começam juntos.', form: 'Oito compassos, com repetição.' })
 
 // Poco Andante: A A B B A (D.C. al Fine, sem repetir novamente o primeiro ritornelo).
@@ -153,13 +178,27 @@ for (const meter of [2, 3]) {
   ])
   studies.push({ id: `poco-andante-${meter}`, title: `Poco Andante · ${meter}/4`, author: 'N. Coste', group: 'repertorio', kind: 'piece', page: 34, meter, bars,
     order: [...twice(8), ...twice(8).map((i) => i + 8), ...range(8)], polyphonic: true,
+    sections: [{ title: 'A', from: 0, to: 7 }, { title: 'B', from: 8, to: 15 }], labels: { 7: 'Fine', 15: 'D.C. al Fine' },
     hint: meter === 2 ? 'O polegar inicia o compasso; a melodia entra no segundo pulso. Deixe o baixo soar.' : 'Variação em três pulsos: baixo no primeiro, melodia no segundo e no terceiro.',
     form: 'A → A → B → B → A. Na volta ao início, termine no Fine (compasso 8).' })
 }
 
 // Ordenação estável: mesma sequência de assuntos e páginas do livro.
 export const STUDIES: Study[] = GROUPS.flatMap((g) => studies.filter((s) => s.group === g.id))
-export function studyById(id: string): Study | undefined { return STUDIES.find((s) => s.id === id) }
+/** Ids de antes da fusão (uma prática por linha e por corda) apontam para a prática que os contém. */
+export function currentStudyId(id: string): string {
+  const string = /^corda-(\d)-\d$/.exec(id)
+  if (string) return `corda-${string[1]}`
+  if (/^(sustenidos|bemois)-\d$/.test(id)) return 'sustenidos-bemois'
+  if (/^bequadro-(sustenido|bemol)-\d$/.test(id)) return 'bequadros'
+  return id
+}
+export function studyById(id: string): Study | undefined { const current = currentStudyId(id); return STUDIES.find((s) => s.id === current) }
+
+/** Só os compassos de um trecho, na ordem escrita, sem ritornelos. */
+export function excerpt(study: Study, from: number, to: number): Study {
+  return { ...study, order: range(to - from + 1).map((i) => from + i) }
+}
 
 export interface TimelineNote extends WrittenNote { at: number; end: number; bar: number; visit: number; key: string }
 export function timeline(study: Study): TimelineNote[] {

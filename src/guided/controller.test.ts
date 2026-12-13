@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { TrackerEvent } from '../audio/tracker'
-import { studyById } from './catalog'
+import { excerpt, studyById, type Study } from './catalog'
 import type { StudyOptions } from './progress'
 
 let now = 100
@@ -15,12 +15,14 @@ vi.stubGlobal('cancelAnimationFrame', () => {})
 const { GuidedController } = await import('./controller')
 beforeEach(() => { now = 100; scheduled.mockClear() })
 
-function setup(id: string, options: StudyOptions) {
+const sharp6 = () => excerpt(studyById('sustenidos-bemois')!, 0, 0)
+
+function setup(id: string | Study, options: StudyOptions) {
   let pending: TrackerEvent[] = []
   const record = vi.fn()
   const finish = vi.fn()
   const view = vi.fn()
-  const controller = new GuidedController({ study: studyById(id)!, options, toleranceMs: 120,
+  const controller = new GuidedController({ study: typeof id === 'string' ? studyById(id)! : id, options, toleranceMs: 120,
     mic: options.mode === 'mic' ? { poll: () => { const events = pending; pending = []; return events } } as never : null,
     session: { record } as never, onView: view, onFinish: finish,
   })
@@ -36,7 +38,7 @@ function setup(id: string, options: StudyOptions) {
 }
 
 test('tempo livre: correção não soma outra tentativa; pausa não aceita nota', () => {
-  const s = setup('sustenidos-6', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1 })
+  const s = setup(sharp6(), { mode: 'mic', tempo: 'free', bpm: 60, loops: 1 })
   s.play(52)
   s.play(40)
   expect(s.record).toHaveBeenCalledTimes(1)
@@ -53,12 +55,12 @@ test('tempo livre: correção não soma outra tentativa; pausa não aceita nota'
 })
 
 test('200 bpm: aguarda a janela do último ataque e registra todas as notas perdidas', () => {
-  const s = setup('sustenidos-6', { mode: 'mic', tempo: 'metronome', bpm: 200, loops: 1 })
-  // quatro pulsos de contagem + folga; cinco notas de 0,3 s
+  const s = setup(sharp6(), { mode: 'mic', tempo: 'metronome', bpm: 200, loops: 1 })
+  // quatro pulsos de contagem + folga; cinco notas e a pausa de troca de corda, 0,3 s cada
   const base = 100 + 4 * 0.3 + 0.15
   s.tick(base + 5 * 0.3)
   expect(s.finish).not.toHaveBeenCalled()
-  s.tick(base + 5 * 0.3 + 0.1)
+  s.tick(base + 6 * 0.3 + 0.01)
   expect(s.finish).toHaveBeenCalledTimes(1)
   expect(s.controller.judge.attempts).toBe(5)
   expect(s.record).toHaveBeenCalledTimes(5)
@@ -66,10 +68,10 @@ test('200 bpm: aguarda a janela do último ataque e registra todas as notas perd
 })
 
 test('metrônomo mantém a última nota longa até o fim do compasso', () => {
-  const s = setup('corda-6-1', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 1 })
-  s.tick(104.15 + 33)
+  const s = setup('corda-6', { mode: 'practice', tempo: 'metronome', bpm: 60, loops: 1 })
+  s.tick(104.15 + 49)
   expect(s.finish).not.toHaveBeenCalled()
-  s.tick(104.15 + 36)
+  s.tick(104.15 + 52)
   expect(s.finish).toHaveBeenCalledTimes(1)
   expect(s.record).not.toHaveBeenCalled()
   s.controller.dispose()
@@ -96,5 +98,14 @@ test('duas voltas contêm toda a forma musical duas vezes', () => {
   expect(s.finish).not.toHaveBeenCalled()
   s.tick(102.15 + 160)
   expect(s.finish).toHaveBeenCalledTimes(1)
+  s.controller.dispose()
+})
+
+test('revisão no fim: cada nota escrita guarda o pior resultado entre as repetições', () => {
+  const s = setup(excerpt(studyById('corda-6')!, 0, 0), { mode: 'mic', tempo: 'free', bpm: 60, loops: 2 })
+  for (const midi of [40, 40, 40, 40, 40, 41, 40, 40, 40]) s.play(midi)
+  expect(s.finish).toHaveBeenCalledTimes(1)
+  const review = s.view.mock.calls.at(-1)![0].review
+  expect(review).toEqual({ '0-0': 'ok', '0-1': 'err', '0-2': 'ok', '0-3': 'ok' })
   s.controller.dispose()
 })
