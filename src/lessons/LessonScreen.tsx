@@ -26,7 +26,7 @@ type Phase = 'loading' | 'needs-gesture' | 'mic-error' | 'cards' | 'running' | '
 function betweenCard(s: Segment): { title: string; detail?: string } {
   if (s.kind === 'study') {
     const study = studyById(s.study)
-    return { title: `No tempo · ${s.section ?? study?.title ?? ''}`, detail: `a linha do livro${study ? ` (Henrique Pinto, p. ${study.page})` : ''}, junto com o metrônomo` }
+    return { title: `No tempo · ${[study?.title, s.section].filter(Boolean).join(', ')}`, detail: `a linha do livro${study ? ` (Henrique Pinto, p. ${study.page})` : ''}, junto com o metrônomo` }
   }
   if (s.kind === 'score' && s.content === 'repeat') return { title: 'No tempo', detail: 'toque cada nota junto com o metrônomo, uma por pulso' }
   if (s.kind === 'score') return { title: 'No tempo', detail: 'leia e responda junto com o metrônomo' }

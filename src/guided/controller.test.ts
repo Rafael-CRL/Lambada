@@ -142,7 +142,7 @@ test('contagem 1-2-3-4 junto com os cliques; a primeira nota vem no 1 seguinte',
 test('voltar ao início do trecho: mantém o que veio antes, conta de novo e julga o trecho outra vez', () => {
   const s = setup('corda-6', { mode: 'mic', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
   const base = 104.15
-  // "mudanças de nota" começa no compasso 9 (batida 32); para no meio do compasso 10, tudo perdido até ali
+  // o trecho 3 começa no compasso 9 (batida 32); para no meio do compasso 10, tudo perdido até ali
   s.tick(base + 38)
   const before = s.controller.judge.results.size
   expect(before).toBeGreaterThan(32)
@@ -170,7 +170,7 @@ test('voltar ao início do trecho no tempo livre: a próxima nota esperada é a 
   for (const n of s.controller.notes.slice(0, 18)) s.play(midiOf(parseNote(n.note!)) - 12)
   expect(s.controller.judge.next).toBe(18)
   s.controller.rewind()
-  // nota 18 está no compasso 5, primeiro de "pares" (notas 16 em diante)
+  // nota 18 está no compasso 5, primeiro do trecho 2 (notas 16 em diante)
   expect(s.controller.judge.next).toBe(16)
   expect(s.controller.judge.attempts).toBe(16)
   s.controller.dispose()
@@ -179,7 +179,7 @@ test('voltar ao início do trecho no tempo livre: a próxima nota esperada é a 
 test('reiniciar outro trecho pela seta: volta ao início dele e julga dali em diante de novo', () => {
   const s = setup('corda-6', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
   for (const n of s.controller.notes.slice(0, 36)) s.play(midiOf(parseNote(n.note!)) - 12)
-  // está em "mudanças de nota"; a seta de "pares" (compassos 5–8) volta à nota 16
+  // está no trecho 3; a seta do trecho 2 (compassos 5–8) volta à nota 16
   s.controller.rewind({ from: 4, to: 7 })
   expect(s.controller.judge.next).toBe(16)
   expect(s.controller.judge.attempts).toBe(16)
@@ -220,4 +220,26 @@ test('a primeira nota depois da contagem aceita ataque adiantado como as outras;
   expect(firstAt(0.06)).toBe('correct')
   // tocar no "4" da contagem não vale como a primeira nota: ela fica sem resposta e passa
   expect(firstAt(-0.75)).toBe('wrong')
+})
+
+test('em loop: o trecho se repete até parar; cada volta tem seu acerto', () => {
+  const s = setup(excerpt(studyById('corda-6')!, 0, 0), { mode: 'mic', tempo: 'free', bpm: 60, loops: 0, voice: 'both' })
+  const lap = s.controller.notes.slice(0, 4).map((n) => midiOf(parseNote(n.note!)) - 12)
+  for (const midi of lap) s.play(midi)
+  // segunda volta com um erro na primeira nota
+  s.play(lap[0] + 1)
+  for (const midi of lap) s.play(midi)
+  for (const midi of lap) s.play(midi)
+  expect(s.finish).not.toHaveBeenCalled()
+  const view = () => s.view.mock.calls.at(-1)![0]
+  expect(view().lap).toBe(4)
+  expect(view().lastLap).toBe(1)
+  s.controller.stop()
+  expect(s.finish).toHaveBeenCalledTimes(1)
+  expect(view().done).toBe(true)
+  // a revisão mostra a volta mais recente de cada nota
+  expect(Object.values(view().review).every((m) => m === 'ok')).toBe(true)
+  expect(s.controller.judge.attempts).toBe(12)
+  expect(s.controller.judge.correct).toBe(11)
+  s.controller.dispose()
 })

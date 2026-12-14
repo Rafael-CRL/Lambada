@@ -50,7 +50,7 @@ describe('transcrição do livro, páginas 26–34', () => {
   })
   test('cada corda: três linhas em degraus e a nota final, uma vez cada', () => {
     const s = studyById('corda-6')!
-    expect(s.sections!.map((x) => [x.title, x.from, x.to])).toEqual([['notas repetidas', 0, 3], ['pares', 4, 7], ['mudanças de nota', 8, 12]])
+    expect(s.sections!.map((x) => [x.title, x.from, x.to])).toEqual([['trecho 1', 0, 3], ['trecho 2', 4, 7], ['trecho 3', 8, 12]])
     expect(s.order).toEqual(s.bars.map((_, i) => i))
     expect(s.bars.slice(0, 4).map((b) => b[0].note)).toEqual(['E3', 'F3', 'G3', 'F3'])
     expect(s.bars[12].map((n) => [n.note, n.figure])).toEqual([['E3', 'whole']])

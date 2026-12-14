@@ -214,7 +214,7 @@ export function StudyScreen({ id }: { id: string }) {
   const pace = !done ? '' : last.options.tempo === 'metronome' ? `${last.options.bpm} bpm` : 'tempo livre'
   const verdict = !done ? '' : last.options.mode === 'listen' ? 'Escuta concluída'
     : accuracy !== undefined && accuracy >= 0.9 && !last.range && last.options.tempo === 'metronome' ? `Dominado a ${last.options.bpm} bpm`
-    : `${last.range ? `${rangeName(last.range)} concluído` : 'Prática concluída'} · ${pace}`
+    : `${last.range ? `${rangeName(last.range)} concluído` : 'Prática concluída'} · ${pace}${last.options.loops === 0 ? ` · ${view.lap} ${view.lap === 1 ? 'volta' : 'voltas'} em loop` : ''}`
   // Notas erradas, pela altura: quais notas ainda confundem.
   const missed = Object.entries(view.review).filter(([, m]) => m !== 'ok').reduce((acc, [key]) => {
     const [bar, i] = key.split('-').map(Number)
@@ -247,7 +247,8 @@ export function StudyScreen({ id }: { id: string }) {
         {options && <Stepper label="BPM" value={options.bpm} min={30} max={200} step={5} format={(b) => `${b} bpm`} onChange={(bpm) => change({ bpm })} />}
         {!active && best?.bestBpm && <span className="text-xs text-sub">firme a {best.bestBpm} bpm</span>}
         {view.countIn && active && <CountIn count={view.countIn} />}
-        {active && !view.countIn && <span className="text-xs text-sub">compasso {view.bar + 1}/{study.bars.length}</span>}
+        {active && last?.options.loops === 0 && <Button onClick={() => controller.current?.stop()} title="Encerra o loop e mostra o resultado">parar</Button>}
+        {active && !view.countIn && <span className="text-xs text-sub">{last?.options.loops === 0 && <>volta {view.lap}{view.lastLap !== null && <> · anterior <span className={cx('font-mono', view.lastLap >= 0.9 ? 'text-ok' : view.lastLap >= 0.6 ? 'text-accent' : 'text-err')}>{Math.round(view.lastLap * 100)}%</span></>} · </>}compasso {view.bar + 1}/{study.bars.length}</span>}
       </div>
       <ProgressBar value={view.progress} />
     </header>
@@ -263,7 +264,10 @@ export function StudyScreen({ id }: { id: string }) {
           { value: 'upper' as const, label: 'Voz de cima' }, { value: 'bass' as const, label: 'Voz de baixo' },
         ]} />}
         {options.mode === 'mic' && <Segmented label="Tempo" value={options.tempo} onChange={(tempo) => change({ tempo })} size="sm" options={[{ value: 'free', label: 'Livre' }, { value: 'metronome', label: 'No tempo' }]} />}
-        <Segmented label="Voltas completas" value={String(options.loops)} onChange={(n) => change({ loops: Number(n) })} size="sm" options={[1, 2, 4].map((n) => ({ value: String(n), label: `${n}×` }))} />
+        <Segmented label="Voltas completas" value={String(options.loops)} onChange={(n) => change({ loops: Number(n) })} size="sm" options={[
+          ...[1, 2, 4].map((n) => ({ value: String(n), label: `${n}×` })),
+          { value: '0', label: <span title="Em loop: repete o trecho escolhido até você parar">∞ loop</span> },
+        ]} />
         <button type="button" aria-pressed={letters} onClick={toggleLetters} title="A letra da nota (A–G) aparece na primeira vez que cada nota surge em cada linha"
           className={cx('rounded-lg px-3 py-2 text-xs hover:bg-surface hover:text-text', letters ? 'bg-surface text-text' : 'text-sub')}>letras nas notas</button>
         <button type="button" aria-pressed={guide} onClick={() => setGuide(!guide)} className="rounded-lg px-3 py-2 text-xs text-sub hover:bg-surface hover:text-text">{guide ? 'ocultar ajuda' : 'notas e posições'}</button>
@@ -293,8 +297,9 @@ export function StudyScreen({ id }: { id: string }) {
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div>
             <h2 className="text-lg font-semibold">{verdict}</h2>
-            {(missedList.length > 0 || view.timing) && <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+            {(missedList.length > 0 || view.timing || view.lastLap !== null) && <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
               {missedList.length > 0 && <div className="flex gap-2"><dt className="text-sub">notas com erro</dt><dd>{missedList.map(([n, c]) => `${n}${c > 1 ? ` ×${c}` : ''}`).join(' · ')}</dd></div>}
+              {last?.options.loops === 0 && view.lastLap !== null && <div className="flex gap-2"><dt className="text-sub">última volta completa</dt><dd>{Math.round(view.lastLap * 100)}%</dd></div>}
               {view.timing && <div className="flex gap-2"><dt className="text-sub">no pulso</dt><dd>±{view.timing.spread} ms{Math.abs(view.timing.mean) >= 15 ? ` · ${Math.abs(view.timing.mean)} ms ${view.timing.mean < 0 ? 'adiantado' : 'atrasado'}` : ' · sem tendência'}</dd></div>}
             </dl>}
           </div>

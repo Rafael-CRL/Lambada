@@ -26,11 +26,14 @@ export interface GuidedView {
   marks: Record<string, 'ok' | 'err' | 'oct'>
   /** Cada nota escrita com o pior resultado entre as voltas (repetições e ritornelos) até agora. */
   review: Record<string, 'ok' | 'err' | 'oct'>
+  /** Em loop: a volta atual (1, 2, 3…) e o acerto da volta anterior; fora do loop, volta 1 e null. */
+  lap: number
+  lastLap: number | null
   /** Ataques certos no tempo: desvio médio do pulso (ms, + atrasado) e dispersão média; null no tempo livre ou sem acertos. */
   timing: { mean: number; spread: number } | null
   done: boolean
 }
-export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countIn: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, timing: null, done: false }
+export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countIn: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, lap: 1, lastLap: null, timing: null, done: false }
 const MARK = { correct: 'ok', 'wrong-octave': 'oct', wrong: 'err' } as const
 const SEVERITY = { ok: 0, oct: 1, err: 2 }
 
@@ -49,9 +52,15 @@ export class GuidedController {
   private feedbackKey = 0
   private feedback: Feedback | null = null
   private fret: FretFeedback | null = null
-  readonly notes: TimelineNote[]
+  readonly notes: TimelineNote[] = []
   readonly judge: GuidedJudge
-  readonly totalBeats: number
+  /** Batidas geradas até agora: em loop, cresce uma volta de cada vez. */
+  totalBeats = 0
+  private laps = 0
+  private score: TimelineNote[]
+  private lapBeats: number
+  /** Em loop (`loops: 0`): repete até `stop()`. */
+  get looping() { return this.d.options.loops === 0 }
   private readyAt = 0
   /** Tempo (em batidas) em que a prática (re)começa: 0, ou o início do trecho ao voltar. */
   private from = 0
@@ -62,14 +71,26 @@ export class GuidedController {
     study: Study; options: StudyOptions; mic: Microphone | null; session: StudySession | null;
     toleranceMs: number; onView: (view: GuidedView) => void; onFinish: () => void;
   }) {
-    const score = timeline(d.study)
-    const length = d.study.order.length * d.study.meter
-    this.totalBeats = length * d.options.loops
-    this.notes = Array.from({ length: d.options.loops }, (_, lap) => score.map((n) => ({ ...n,
-      at: n.at + lap * length, end: n.end + lap * length, visit: n.visit + lap * d.study.order.length,
-    }))).flat().filter((n) => n.note !== null && (d.options.voice === 'both' || n.voice === d.options.voice))
+    this.score = timeline(d.study).filter((n) => n.note !== null && (d.options.voice === 'both' || n.voice === d.options.voice))
+    this.lapBeats = d.study.order.length * d.study.meter
+    for (let i = 0; i < (this.looping ? 2 : d.options.loops); i++) this.addLap()
     this.judge = new GuidedJudge(this.notes, d.toleranceMs / 1000)
   }
+  /** Mais uma volta da partitura no fim da fila (o juiz lê o mesmo array). */
+  private addLap() {
+    const lap = this.laps++
+    const length = this.lapBeats
+    this.notes.push(...this.score.map((n) => ({ ...n, at: n.at + lap * length, end: n.end + lap * length, visit: n.visit + lap * this.d.study.order.length })))
+    this.totalBeats = length * this.laps
+  }
+  /** Em loop: encerra a prática e mostra o resultado. */
+  stop() {
+    if (!this.started || this.done) return
+    if (this.paused) this.clock.resume()
+    this.stopping = true
+    this.update()
+  }
+  private stopping = false
   private get count() { return this.d.study.unmetered ? 4 : this.d.study.meter }
   private get free() { return this.d.options.mode === 'mic' && this.d.options.tempo === 'free' }
   private get spb() { return 60 / this.d.options.bpm }
@@ -84,7 +105,7 @@ export class GuidedController {
     this.readyAt = this.base
     if (!this.free) {
       this.metro = new Metronome(this.d.options.bpm, this.d.study.unmetered ? 1 : this.d.study.meter)
-      this.metro.start(this.clock.toApp(this.base), -count, this.totalBeats - 1)
+      this.metro.start(this.clock.toApp(this.base), -count, this.looping ? Infinity : this.totalBeats - 1)
     }
     this.update()
     this.loop.start()
@@ -100,7 +121,7 @@ export class GuidedController {
   resume() {
     if (this.done) return
     this.clock.resume()
-    this.metro?.start(this.clock.toApp(this.base), Math.ceil((this.clock.now() - this.base) / this.spb), this.totalBeats - 1)
+    this.metro?.start(this.clock.toApp(this.base), Math.ceil((this.clock.now() - this.base) / this.spb), this.looping ? Infinity : this.totalBeats - 1)
   }
   /**
    * Volta ao início do trecho em que a prática está, sem perder o que veio antes:
@@ -109,7 +130,7 @@ export class GuidedController {
   rewind(range?: { from: number; to: number }) {
     if (!this.started || this.done) return
     const { order, meter } = this.d.study
-    const visits = order.length * this.d.options.loops
+    const visits = order.length * this.laps
     const barAt = (v: number) => order[v % order.length]
     const current = Math.min(visits - 1, Math.floor(this.cursor / meter))
     const passage = range ?? passageAt(this.d.study, barAt(current))
@@ -128,7 +149,7 @@ export class GuidedController {
     this.cursor = from
     if (!this.free) {
       this.base = this.clock.now() + this.count * this.spb + 0.15 - from * this.spb
-      this.metro?.start(this.clock.toApp(this.base), from - this.count, this.totalBeats - 1)
+      this.metro?.start(this.clock.toApp(this.base), from - this.count, this.looping ? Infinity : this.totalBeats - 1)
     }
     this.readyAt = this.entry
     this.scheduled = this.notes.findIndex((n) => n.at >= from)
@@ -179,26 +200,35 @@ export class GuidedController {
       })
     }
     if (this.d.options.mode === 'listen') this.schedule()
+    // Em loop, a fila ganha a volta seguinte antes de a atual acabar.
+    if (this.looping) {
+      const position = this.free ? (this.notes[this.judge.next]?.at ?? this.totalBeats) : (now - this.base) / this.spb
+      if (position >= this.totalBeats - this.lapBeats) this.addLap()
+    }
     const beat = this.free ? (this.notes[this.judge.next]?.at ?? this.totalBeats) : Math.max(this.from, (now - this.base) / this.spb)
     this.cursor = beat
     const last = this.notes[this.notes.length - 1]
     const grace = DETECTION.attackIgnore + DETECTION.stableTime + 0.12
     const endTime = Math.max(this.base + this.totalBeats * this.spb,
       this.d.options.mode === 'mic' && last ? this.timeOf(last) + this.judge.tolerance + grace + 0.001 : -Infinity)
-    const ended = this.free ? this.judge.next < 0 : now >= endTime
+    const ended = this.stopping || (!this.looping && (this.free ? this.judge.next < 0 : now >= endTime))
     // Uma resposta atualiza a tela na hora: a pausa logo depois já mostra o erro na partitura.
     if (now - this.lastView >= 0.04 || ended || answered) {
       this.lastView = now
-      const visit = Math.min(this.d.study.order.length * this.d.options.loops - 1, Math.floor(beat / this.d.study.meter))
+      const visit = Math.min(this.d.study.order.length * this.laps - 1, Math.floor(beat / this.d.study.meter))
       const marks: GuidedView['marks'] = {}
       for (const [i, result] of this.judge.results) if (this.notes[i].visit === visit) marks[this.notes[i].key] = MARK[result]
+      // Revisão: o pior resultado entre as voltas; em loop, o da volta mais recente (o loop serve para limpar o trecho).
       const review: GuidedView['review'] = {}
-      for (const [i, result] of this.judge.results) {
+      for (const [i, result] of [...this.judge.results].sort((a, b) => a[0] - b[0])) {
         const key = this.notes[i].key
-        if (!review[key] || SEVERITY[MARK[result]] > SEVERITY[review[key]]) review[key] = MARK[result]
+        if (this.looping || !review[key] || SEVERITY[MARK[result]] > SEVERITY[review[key]]) review[key] = MARK[result]
       }
+      const lap = Math.floor(beat / this.lapBeats) + 1
+      const lastLap = this.lapAccuracy(lap - 1)
       this.d.onView({ bar: this.d.study.order[visit % this.d.study.order.length], visit, beat: beat % this.d.study.meter,
-        progress: ended ? 1 : this.free ? this.judge.resolved.size / this.notes.length : beat / this.totalBeats,
+        progress: ended ? 1 : this.looping ? (beat % this.lapBeats) / this.lapBeats : this.free ? this.judge.resolved.size / this.notes.length : beat / this.totalBeats,
+        lap: this.looping ? Math.min(lap, this.laps) : 1, lastLap: this.looping ? lastLap : null,
         // Conta 1, 2, 3, 4 junto com os cliques; a primeira nota vem no "1" seguinte.
         countIn: !this.free && now < this.entry ? { beat: Math.max(0, Math.floor((now - (this.entry - this.count * this.spb)) / this.spb + 1e-6) + 1), of: this.count } : null,
         attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, review, done: ended,
@@ -206,6 +236,17 @@ export class GuidedController {
       })
     }
     if (ended) { this.done = true; this.loop.stop(); this.metro?.stop(); this.stopSounds(); this.d.onFinish() }
+  }
+  /** Acerto de uma volta (1, 2…) já tocada; null se ela não teve notas julgadas. */
+  private lapAccuracy(lap: number): number | null {
+    if (lap < 1) return null
+    let judged = 0, ok = 0
+    for (const [i, result] of this.judge.results) {
+      if (Math.floor(this.notes[i].at / this.lapBeats) + 1 !== lap) continue
+      judged++
+      if (result === 'correct') ok++
+    }
+    return judged ? ok / judged : null
   }
   private timing(): GuidedView['timing'] {
     const offsets = this.judge.offsets

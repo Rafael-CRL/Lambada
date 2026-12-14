@@ -5,6 +5,7 @@ import { currentStudyId, type Study } from './catalog'
 export type StudyMode = 'mic' | 'practice' | 'listen'
 /** Nas peças a duas vozes: as duas juntas, ou só a de hastes para cima / para baixo. */
 export type StudyVoice = 'both' | 'upper' | 'bass'
+/** `loops`: voltas completas (1, 2, 4) ou 0 = em loop até parar. */
 export interface StudyOptions { bpm: number; tempo: Tempo; mode: StudyMode; loops: number; voice: StudyVoice }
 export interface VoiceProgress { bestAccuracy?: number; bestBpm?: number }
 export interface StudyProgress {
@@ -28,7 +29,8 @@ export function normalizeOptions(study: Study, saved: Partial<StudyOptions>): St
     bpm: Number.isFinite(saved.bpm) ? Math.max(30, Math.min(200, saved.bpm!)) : defaults.bpm,
     mode,
     tempo: mode !== 'mic' ? 'metronome' : saved.tempo === 'metronome' ? 'metronome' : 'free',
-    loops: [1, 2, 4].includes(saved.loops ?? 1) ? saved.loops ?? 1 : 1,
+    // 0 = em loop, até parar
+    loops: [0, 1, 2, 4].includes(saved.loops ?? 1) ? saved.loops ?? 1 : 1,
     // O microfone ouve uma nota por vez: nas duas vozes juntas, ele confere a de cima.
     voice: study.polyphonic && mode === 'mic' && voice === 'both' ? 'upper' : voice,
   }

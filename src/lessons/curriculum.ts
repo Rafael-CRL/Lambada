@@ -298,8 +298,8 @@ function stringLesson(n: number): Omit<LessonDef, 'id' | 'unit'> {
   const own = STRING_NOTES[n]
   const before = [1, 2, 3, 4, 5, 6].filter((s) => s < n).flatMap((s) => STRING_NOTES[s])
   const body = notes(own, [intro(...own), pattern(upDown(own)), mix(own.length > 2 ? 9 : 8)], { input: 'mic', review: before })
-  // no tempo: a linha "mudanças de nota" desta corda no livro (Henrique Pinto), lida na partitura com o metrônomo
-  const inTime: StudyBody = { kind: 'study', input: 'mic', study: `corda-${n}`, section: 'mudanças de nota', bpm: 60 }
+  // no tempo: o trecho 3 (notas que mudam) desta corda no livro (Henrique Pinto), lida na partitura com o metrônomo
+  const inTime: StudyBody = { kind: 'study', input: 'mic', study: `corda-${n}`, section: 'trecho 3', bpm: 60 }
   return { title: `${n}ª corda`, cards: n === 1 ? ['corda1', 'dedos'] : [`corda${n}`], segments: [body, inTime] }
 }
 

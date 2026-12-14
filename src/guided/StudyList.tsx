@@ -37,7 +37,7 @@ export function StudyList() {
             return <button key={study.id} type="button" onClick={() => startGuidedStudy(study.id)} className="group flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-surface-2">
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="text-sm font-medium">{study.title}</span>
-                <span className="text-xs text-sub">{study.author && `${study.author} · `}{study.unmetered ? 'uma corda por compasso' : `${study.meter}/4`}{study.sections && !study.polyphonic && study.group !== 'alteracoes' ? ` · ${study.sections.map((s) => s.title).join(' → ')}` : ''} · {study.polyphonic ? 'microfone por voz' : 'microfone'}</span>
+                <span className="text-xs text-sub">{study.author && `${study.author} · `}{study.unmetered ? 'uma corda por compasso' : `${study.meter}/4`} · {study.polyphonic ? 'microfone por voz' : 'microfone'}</span>
               </span>
               {p?.practiced > 0 && <span className="shrink-0 text-right text-xs text-sub">{p.bestBpm ? `${p.bestBpm} bpm` : p.bestAccuracy !== undefined ? `${Math.round(p.bestAccuracy * 100)}%` : 'praticado'}</span>}
               <IconArrowRight className="shrink-0 text-sub transition-transform group-hover:translate-x-1 group-hover:text-accent" />

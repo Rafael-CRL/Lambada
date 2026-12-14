@@ -38,7 +38,7 @@ export interface Study {
 export interface Section { title: string; from: number; to: number }
 
 export const GROUPS = [
-  { id: 'graves', title: '1. Cordas graves', pages: '26–27', hint: 'Polegar nas cordas 6, 5 e 4. Em cada corda: repetição, pares e mudanças de nota.' },
+  { id: 'graves', title: '1. Cordas graves', pages: '26–27', hint: 'Polegar nas cordas 6, 5 e 4. Em cada corda, três trechos que ficam mais difíceis.' },
   { id: 'arpejos', title: '2. Exercícios combinados', pages: '28', hint: 'O baixo continua soando enquanto os dedos tocam as cordas agudas.' },
   { id: 'agudas', title: '3. Cordas agudas', pages: '29–31', hint: 'Alterne indicador e médio. 3ª corda: Sol–Lá; 2ª: Si–Dó–Ré; 1ª: Mi–Fá–Sol.' },
   { id: 'alteracoes', title: '4. Notas alteradas', pages: '31–33', hint: '♯ sobe uma casa; ♭ desce uma casa; ♮ desfaz a alteração. Os números indicam as casas sugeridas.' },
@@ -66,7 +66,7 @@ const twice = (n: number) => [...range(n), ...range(n)]
 const studies: Study[] = []
 
 // pp. 26–27 e 29–30: as três linhas de cada corda viram uma prática só, em degraus
-// (repetição → pares → mudanças de nota). O ritornelo de cada linha sai: quem quiser
+// (trecho 1: notas repetidas → trecho 2: pares → trecho 3: notas que mudam; o livro não dá nomes). O ritornelo de cada linha sai: quem quiser
 // insistir numa linha pratica o trecho dela.
 for (const string of [6, 5, 4, 3, 2, 1] as StringNum[]) {
   const notes = ({ 6: ['E3', 'F3', 'G3'], 5: ['A3', 'B3', 'C4'], 4: ['D4', 'E4', 'F4'], 3: ['G4', 'A4'], 2: ['B4', 'C5', 'D5'], 1: ['E5', 'F5', 'G5'] })[string]
@@ -78,7 +78,7 @@ for (const string of [6, 5, 4, 3, 2, 1] as StringNum[]) {
   patterns.forEach((pattern, v) => {
     const from = bars.length
     bars.push(...pattern.split('|').map((p) => line([...p].map((n) => notes[Number(n)]).join(' '), string)))
-    sections.push({ title: ['notas repetidas', 'pares', 'mudanças de nota'][v], from, to: bars.length - 1 })
+    sections.push({ title: `trecho ${v + 1}`, from, to: bars.length - 1 })
   })
   bars.push(line(`${notes[0]}:w`, string))
   sections[2].to = bars.length - 1
@@ -87,7 +87,7 @@ for (const string of [6, 5, 4, 3, 2, 1] as StringNum[]) {
     id: `corda-${string}`, title: `${string}ª corda`,
     kind: 'exercise', group: string >= 4 ? 'graves' : 'agudas', page: string >= 5 ? 26 : string === 4 ? 27 : string === 3 ? 29 : 30,
     meter: 4, bars, order: range(bars.length), sections,
-    form: 'Três linhas que ficam mais difíceis: notas repetidas, pares e mudanças de nota. A última é a que treina a leitura.',
+    form: 'Três trechos que ficam mais difíceis: notas repetidas, em pares e mudando a cada tempo. O trecho 3 é o que treina a leitura.',
     hint: string >= 4 ? 'Toque com o polegar. Mantenha o pulso nas mudanças de casa.' : 'Alterne i–m; apoie o polegar na 6ª corda. Os dedos são uma orientação para sua prática.',
   })
 }
