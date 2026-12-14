@@ -150,7 +150,8 @@ export class GuidedController {
     for (const event of events) {
       if (event.type !== 'note') continue
       const time = this.clock.fromApp(event.onsetTime)
-      if (time < this.entry) continue
+      // A primeira nota aceita o mesmo adiantamento que as outras (a janela do juiz); antes disso é contagem.
+      if (time < this.entry - this.judge.tolerance) continue
       const answer = this.judge.answer(event.midi, time, this.free, this.timeOf)
       if (!answer) continue
       answered = true

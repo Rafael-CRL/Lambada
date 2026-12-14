@@ -200,3 +200,24 @@ test('no pulso: desvio médio dos ataques certos (atrasado é positivo)', () => 
   s.controller.dispose()
   free.controller.dispose()
 })
+
+test('a primeira nota depois da contagem aceita ataque adiantado como as outras; antes da janela é contagem', () => {
+  const firstAt = (offset: number) => {
+    now = 100
+    const s = setup('corda-6', { mode: 'mic', tempo: 'metronome', bpm: 80, loops: 1, voice: 'both' })
+    const entry = 100 + 4 * 0.75 + 0.15
+    const midi = midiOf(parseNote(s.controller.notes[0].note!)) - 12
+    s.tick(entry + offset)
+    s.play(midi)
+    s.tick(entry + 1)
+    const result = s.controller.judge.results.get(0)
+    s.controller.dispose()
+    return result
+  }
+  expect(firstAt(-0.06)).toBe('correct')
+  expect(firstAt(-0.03)).toBe('correct')
+  expect(firstAt(0)).toBe('correct')
+  expect(firstAt(0.06)).toBe('correct')
+  // tocar no "4" da contagem não vale como a primeira nota: ela fica sem resposta e passa
+  expect(firstAt(-0.75)).toBe('wrong')
+})
