@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { midiOf, namePt, parseNote } from '../domain/notes'
+import { midiOf, nameOctave, parseNote } from '../domain/notes'
 import { displayPosition } from '../domain/scales'
 import { staffStep } from '../domain/staff'
 import { barlineShapes, clefShape, naturalStemEnd, NOTEHEAD_W, noteShapes, restShapes, staffLines, timeSigShapes, yOfStep, type Shape } from '../staff/geometry'
@@ -172,7 +172,7 @@ const System = memo(function System({ study, bars, first, units, step, guide, ex
           const position = n.position ?? (written ? displayPosition('solta', midiOf(written) - 12, true) : null)
           const mark = marks[key]
           return <g key={key} transform={`translate(${bx + BAR_PAD.left + n.beat * step} 0)`} className={cx('note', mark && `is-${mark}`, voice !== 'both' && n.voice && n.voice !== voice && 'opacity-30')}>
-            <title>{written ? `${namePt(written)}${position ? ` · ${position.string}ª corda, casa ${position.fret}` : ''}` : 'Pausa'}</title>
+            <title>{written ? `${nameOctave(written)}${position ? ` · ${position.string}ª corda, casa ${position.fret}` : ''}` : 'Pausa'}</title>
             {shapesOf(n, step, stem, beamTo(n)).map((s, j) => <ShapeView key={j} s={s} />)}
             {arpeggio && n.voice === 'bass' && written && noteShapes(written, { figure: 'eighth', stem, beamTo: (beamTo(n) ?? 0) * step }).filter((s) => s.part === 'stem' || s.part === 'beam').map((s, j) => <ShapeView key={`beam-${j}`} s={s} />)}
             {lettered.has(key) && <LetterHead y={yOfStep(staffStep(written!))} hollow={n.figure === 'half' || n.figure === 'dotted-half' || n.figure === 'whole'} letter={letterOf(n.note!)} />}

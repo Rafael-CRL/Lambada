@@ -110,7 +110,7 @@ export function Explore() {
             {written && sounding && pos ? (
               <>
                 <span className="text-5xl font-semibold">{namePt(written)}</span>
-                <span className="text-sm text-sub">{namePtOctave(written)} na pauta</span>
+                <span className="text-sm text-sub">soa {namePtOctave(written)}</span>
                 <span className="mt-2 text-sm text-sub">
                   {pos.string}ª corda, {pos.fret === 0 ? 'solta' : `casa ${pos.fret}`}
                 </span>

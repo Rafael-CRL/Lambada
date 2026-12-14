@@ -73,9 +73,21 @@ export function namePt(n: Pick<Note, 'letter' | 'acc'>): string {
   return `${LETTER_NAMES_PT[n.letter]}${ACC_SYMBOL[n.acc]}`
 }
 
-/** Nome com oitava: "Dó♯4". */
+/**
+ * Nomes com oitava recebem a nota ESCRITA e mostram a oitava que SOA: o violão
+ * soa uma oitava abaixo do escrito (6ª corda solta: na pauta abaixo da 3ª
+ * suplementar, soa E2). Decisão do usuário: o nome diz o som, não a posição.
+ */
+const soundingOctave = (n: Note) => n.octave - 1
+
+/** Letra com a oitava que soa: "E2" para a 6ª corda solta. */
+export function nameOctave(n: Note): string {
+  return `${n.letter}${ACC_SYMBOL[n.acc]}${soundingOctave(n)}`
+}
+
+/** Nome com a oitava que soa: "Dó♯3" para o Dó♯ escrito como 4. */
 export function namePtOctave(n: Note): string {
-  return `${namePt(n)}${n.octave}`
+  return `${namePt(n)}${soundingOctave(n)}`
 }
 
 export function sameNote(a: Note, b: Note): boolean {

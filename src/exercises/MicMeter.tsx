@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Microphone } from '../audio/microphone'
-import { defaultSpelling, namePtOctave, writtenFromSounding } from '../domain/notes'
+import { defaultSpelling, nameOctave, writtenFromSounding } from '../domain/notes'
 import { IconMic } from '../ui/icons'
 
 /**
@@ -20,7 +20,7 @@ export function MicMeter({ mic }: { mic: Microphone }) {
       const live = mic.live
       if (bar.current) bar.current.style.transform = `scaleX(${live.level.toFixed(3)})`
       const midi = live.midi
-      const text = midi === null ? '' : namePtOctave(writtenFromSounding(defaultSpelling(Math.round(midi))))
+      const text = midi === null ? '' : nameOctave(writtenFromSounding(defaultSpelling(Math.round(midi))))
       if (text !== lastText && note.current) {
         note.current.textContent = text || '—'
         note.current.style.opacity = text ? '1' : '0.4'

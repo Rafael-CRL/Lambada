@@ -4,7 +4,7 @@ import { goBack, navigate } from '../app/router'
 import { ensureAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
 import { db, loadSettings, type Settings } from '../db/db'
-import { namePtOctave, parseNote } from '../domain/notes'
+import { nameOctave, parseNote } from '../domain/notes'
 import { StudySession } from '../engine/session'
 import { MicMeter } from '../exercises/MicMeter'
 import { FeedbackLine, FretHint } from '../exercises/parts'
@@ -219,7 +219,7 @@ export function StudyScreen({ id }: { id: string }) {
   const missed = Object.entries(view.review).filter(([, m]) => m !== 'ok').reduce((acc, [key]) => {
     const [bar, i] = key.split('-').map(Number)
     const note = study.bars[bar]?.[i]?.note
-    if (note) { const name = namePtOctave(parseNote(note)); acc.set(name, (acc.get(name) ?? 0) + 1) }
+    if (note) { const name = nameOctave(parseNote(note)); acc.set(name, (acc.get(name) ?? 0) + 1) }
     return acc
   }, new Map<string, number>())
   const missedList = [...missed].sort((a, b) => b[1] - a[1]).slice(0, 4)
@@ -325,7 +325,7 @@ export function StudyScreen({ id }: { id: string }) {
       focus={last?.range ?? null} below={active ? (mic ? 260 : 16) : 64} />
     {/* Retorno do microfone embaixo, com altura fixa: a partitura não pula quando a dica aparece. */}
     {options?.mode === 'mic' && active && <div className="grid min-h-40 items-start gap-2 sm:grid-cols-[1fr_minmax(0,20rem)]">
-      <FeedbackLine fb={view.feedback} />
+      <FeedbackLine fb={view.feedback} big />
       <div>{view.fret && <FretHint fret={view.fret} />}</div>
     </div>}
     {mic && <MicMeter mic={mic} />}

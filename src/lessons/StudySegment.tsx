@@ -56,7 +56,7 @@ export function StudySegment({ body, settings, mic, paused, setHud, onDone, hand
     <GuidedScore study={study} view={view} guide={false} letters={false} running marks={done ? view.review : view.marks}
       selection={null} focus={range} below={done ? 32 : 230} />
     {!done && <div className="grid min-h-32 items-start gap-2 sm:grid-cols-[1fr_minmax(0,20rem)]">
-      <FeedbackLine fb={view.feedback} />
+      <FeedbackLine fb={view.feedback} big />
       <div>{view.fret && <FretHint fret={view.fret} />}</div>
     </div>}
     {mic && !done && <MicMeter mic={mic} />}

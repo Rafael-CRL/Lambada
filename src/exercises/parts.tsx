@@ -4,15 +4,15 @@ import { cx } from '../ui/controls'
 import { IconBulb } from '../ui/icons'
 import type { Feedback, FretFeedback } from './controller'
 
-/** Retorno sob a pauta: o nome certo no erro, o lugar da nota nova, "certo!". */
-export function FeedbackLine({ fb, infoTone = 'accent' }: { fb: Feedback | null; infoTone?: 'accent' | 'sub' }) {
+/** Retorno sob a pauta: o nome certo no erro, o lugar da nota nova, "certo!". `big`: a nota tocada em destaque. */
+export function FeedbackLine({ fb, infoTone = 'accent', big = false }: { fb: Feedback | null; infoTone?: 'accent' | 'sub'; big?: boolean }) {
   return (
     <div className="flex min-h-16 flex-col items-center justify-start gap-0.5 text-center" aria-live="polite">
       {fb && (fb.kind !== 'ok' || fb.text) && (
         <div key={fb.key} className="animate-fade-in">
           <div
             className={cx(
-              'text-2xl font-semibold',
+              big ? 'font-mono text-5xl font-semibold leading-tight' : 'text-2xl font-semibold',
               fb.kind === 'ok' && 'text-ok',
               fb.kind === 'err' && 'text-err',
               fb.kind === 'oct' && 'text-oct',
@@ -21,7 +21,7 @@ export function FeedbackLine({ fb, infoTone = 'accent' }: { fb: Feedback | null;
           >
             {fb.text}
           </div>
-          {fb.detail && <div className="text-sm text-sub">{fb.detail}</div>}
+          {fb.detail && <div className={cx('text-sub', big ? 'text-base' : 'text-sm')}>{fb.detail}</div>}
         </div>
       )}
     </div>

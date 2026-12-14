@@ -3,7 +3,7 @@ import { Metronome } from '../audio/metronome'
 import type { Microphone } from '../audio/microphone'
 import { scheduleNote } from '../audio/synth'
 import { DETECTION } from '../config'
-import { defaultSpelling, midiOf, namePtOctave, parseNote } from '../domain/notes'
+import { defaultSpelling, midiOf, nameOctave, parseNote } from '../domain/notes'
 import { displayPosition } from '../domain/scales'
 import type { StudySession } from '../engine/session'
 import type { Feedback, FretFeedback } from '../exercises/controller'
@@ -180,12 +180,14 @@ export class GuidedController {
       if (answer.first) this.d.session?.record(note.note!, answer.result, this.free ? Math.max(0, time - this.readyAt) : this.spb)
       if (answer.result === 'correct') {
         this.readyAt = now
-        this.feedback = { kind: 'ok', text: 'certo', key: ++this.feedbackKey }
+        // A nota tocada, na grafia da partitura; a cor diz se acertou.
+        this.feedback = { kind: 'ok', text: nameOctave(parseNote(note.note!)), key: ++this.feedbackKey }
         this.fret = null
       } else {
-        const expected = namePtOctave(parseNote(note.note!))
-        const heard = namePtOctave(defaultSpelling(event.midi + 12))
-        this.feedback = { kind: answer.result === 'wrong-octave' ? 'oct' : 'err', text: answer.result === 'wrong-octave' ? 'oitava errada' : `toque ${expected}`, detail: `ouvi ${heard}`, key: ++this.feedbackKey }
+        const expected = nameOctave(parseNote(note.note!))
+        const heard = nameOctave(defaultSpelling(event.midi + 12))
+        const octave = answer.result === 'wrong-octave'
+        this.feedback = { kind: octave ? 'oct' : 'err', text: heard, detail: `${octave ? 'oitava errada · ' : ''}pedida: ${expected}`, key: ++this.feedbackKey }
         const position = note.position ?? displayPosition('solta', midiOf(parseNote(note.note!)) - 12, true)
         if (position) this.fret = { target: position, played: displayPosition('solta', event.midi, true), targetName: expected, playedName: heard }
       }
@@ -195,7 +197,7 @@ export class GuidedController {
       this.notes.forEach((n, i) => {
         if (now > this.timeOf(n) + this.judge.tolerance + grace && this.judge.miss(i)) {
           this.d.session?.record(n.note!, 'wrong', this.spb)
-          this.feedback = { kind: 'err', text: 'passou', detail: namePtOctave(parseNote(n.note!)), key: ++this.feedbackKey }
+          this.feedback = { kind: 'err', text: 'passou', detail: `pedida: ${nameOctave(parseNote(n.note!))}`, key: ++this.feedbackKey }
         }
       })
     }
