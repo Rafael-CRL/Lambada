@@ -26,9 +26,11 @@ export interface GuidedView {
   marks: Record<string, 'ok' | 'err' | 'oct'>
   /** Cada nota escrita com o pior resultado entre as voltas (repetições e ritornelos) até agora. */
   review: Record<string, 'ok' | 'err' | 'oct'>
+  /** Ataques certos no tempo: desvio médio do pulso (ms, + atrasado) e dispersão média; null no tempo livre ou sem acertos. */
+  timing: { mean: number; spread: number } | null
   done: boolean
 }
-export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countIn: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, done: false }
+export const EMPTY_VIEW: GuidedView = { bar: 0, visit: 0, beat: 0, progress: 0, countIn: null, attempts: 0, correct: 0, feedback: null, fret: null, marks: {}, review: {}, timing: null, done: false }
 const MARK = { correct: 'ok', 'wrong-octave': 'oct', wrong: 'err' } as const
 const SEVERITY = { ok: 0, oct: 1, err: 2 }
 
@@ -199,9 +201,16 @@ export class GuidedController {
         // Conta 1, 2, 3, 4 junto com os cliques; a primeira nota vem no "1" seguinte.
         countIn: !this.free && now < this.entry ? { beat: Math.max(0, Math.floor((now - (this.entry - this.count * this.spb)) / this.spb + 1e-6) + 1), of: this.count } : null,
         attempts: this.judge.attempts, correct: this.judge.correct, feedback: this.feedback, fret: this.fret, marks, review, done: ended,
+        timing: this.timing(),
       })
     }
     if (ended) { this.done = true; this.loop.stop(); this.metro?.stop(); this.stopSounds(); this.d.onFinish() }
+  }
+  private timing(): GuidedView['timing'] {
+    const offsets = this.judge.offsets
+    if (this.free || offsets.length < 4) return null
+    const mean = offsets.reduce((a, b) => a + b, 0) / offsets.length
+    return { mean: Math.round(mean * 1000), spread: Math.round((offsets.reduce((a, b) => a + Math.abs(b - mean), 0) / offsets.length) * 1000) }
   }
   private nextTimed(now: number) {
     let index = -1

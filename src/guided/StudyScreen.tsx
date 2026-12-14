@@ -4,6 +4,7 @@ import { goBack, navigate } from '../app/router'
 import { ensureAudioRunning } from '../audio/clock'
 import { Microphone } from '../audio/microphone'
 import { db, loadSettings, type Settings } from '../db/db'
+import { namePtOctave, parseNote } from '../domain/notes'
 import { StudySession } from '../engine/session'
 import { MicMeter } from '../exercises/MicMeter'
 import { FeedbackLine, FretHint } from '../exercises/parts'
@@ -147,7 +148,7 @@ export function StudyScreen({ id }: { id: string }) {
   }
   const pause = () => {
     if (phaseRef.current === 'running') { controller.current?.pause(); setPhase('paused') }
-    else if (phaseRef.current === 'paused') { controller.current?.resume(); setPhase('running') }
+    else if (phaseRef.current === 'paused') { controller.current?.resume(); setSelection(last?.range ?? null); setPhase('running') }
   }
   /** Volta ao início do trecho atual na mesma prática: o que veio antes continua valendo. */
   const rewind = (range: BarRange) => {
@@ -187,29 +188,42 @@ export function StudyScreen({ id }: { id: string }) {
   const accuracy = measured ? view.correct / view.attempts : undefined
   // Compassos com erro, do primeiro ao último: o trecho a repetir.
   const wrongBars = [...new Set(Object.entries(view.review).filter(([, m]) => m !== 'ok').map(([k]) => Number(k.split('-')[0])))].sort((a, b) => a - b)
-  const trouble = wrongBars.length ? { from: wrongBars[0], to: wrongBars[wrongBars.length - 1] } : null
+  // Acerto por parte (só as notas julgadas): mostra onde estão os erros.
+  const parts = (study.sections ?? []).map((sec) => {
+    const marks = Object.entries(view.review).filter(([k]) => { const bar = Number(k.split('-')[0]); return bar >= sec.from && bar <= sec.to })
+    return { section: sec, ok: marks.filter(([, m]) => m === 'ok').length, total: marks.length }
+  }).filter((p) => p.total > 0)
+  const span = wrongBars.length ? { from: wrongBars[0], to: wrongBars[wrongBars.length - 1] } : null
+  // Erros em mais de uma parte: repetir a pior parte, não um bloco quase do tamanho do estudo.
+  const worst = parts.filter((p) => p.ok < p.total).sort((a, b) => a.ok / a.total - b.ok / b.total)[0]
+  const trouble = span && worst && parts.filter((p) => p.ok < p.total).length > 1 ? { from: worst.section.from, to: worst.section.to } : span
   const again = (patch: Partial<StudyOptions>, range: BarRange | null) => {
     const updated = change(patch)
     setSelection(range)
     if (updated) void start(updated, range)
   }
+  // Ações do fim: repetir onde errou, ou voltar ao estudo inteiro depois de um trecho. Andamento e voz ficam com o aluno.
   const suggestions: { label: string; run: () => void; primary?: boolean }[] = []
   if (phase === 'done' && last && accuracy !== undefined) {
-    const { options: o, range } = last
+    const { range } = last
     if (trouble && accuracy < 1 && !(range && trouble.from === range.from && trouble.to === range.to && accuracy >= 0.9))
       suggestions.push({ label: `repetir ${rangeName(trouble)}`, run: () => again({}, trouble), primary: accuracy < 0.9 })
-    if (accuracy >= 0.9 && range) suggestions.push({ label: 'estudo inteiro', run: () => again({}, null), primary: true })
-    else if (accuracy >= 0.9 && o.tempo === 'free') suggestions.push({ label: `no tempo, ${o.bpm} bpm`, run: () => again({ tempo: 'metronome' }, range), primary: true })
-    else if (accuracy >= 0.9) suggestions.push({ label: `subir para ${Math.min(200, o.bpm + 5)} bpm`, run: () => again({ bpm: Math.min(200, o.bpm + 5) }, range), primary: true })
-    else if (accuracy < 0.6 && o.tempo === 'metronome' && o.bpm > 40) suggestions.push({ label: `mais devagar, ${o.bpm - 10} bpm`, run: () => again({ bpm: o.bpm - 10 }, range) })
-    if (accuracy >= 0.9 && !range && o.voice !== 'both') {
-      const other = o.voice === 'upper' ? 'bass' : 'upper'
-      suggestions.push({ label: `agora a ${voiceName[other]}`, run: () => again({ voice: other }, null) })
-    }
+    if (range) suggestions.push({ label: 'estudo inteiro', run: () => again({}, null), primary: accuracy >= 0.9 })
   }
-  const advice = accuracy === undefined ? '' : accuracy >= 0.9
-    ? last?.range ? 'Trecho resolvido. Junte de novo ao estudo inteiro.' : last?.options.tempo === 'free' ? 'As notas estão lidas. Agora com o pulso.' : 'Firme neste andamento. Suba um pouco.'
-    : trouble ? `Os erros ficaram em ${rangeName(trouble)}: repita só esse trecho até sair limpo.` : ''
+  const done = phase === 'done' && last
+  const pace = !done ? '' : last.options.tempo === 'metronome' ? `${last.options.bpm} bpm` : 'tempo livre'
+  const verdict = !done ? '' : last.options.mode === 'listen' ? 'Escuta concluída'
+    : accuracy !== undefined && accuracy >= 0.9 && !last.range && last.options.tempo === 'metronome' ? `Dominado a ${last.options.bpm} bpm`
+    : `${last.range ? `${rangeName(last.range)} concluído` : 'Prática concluída'} · ${pace}`
+  // Notas erradas, pela altura: quais notas ainda confundem.
+  const missed = Object.entries(view.review).filter(([, m]) => m !== 'ok').reduce((acc, [key]) => {
+    const [bar, i] = key.split('-').map(Number)
+    const note = study.bars[bar]?.[i]?.note
+    if (note) { const name = namePtOctave(parseNote(note)); acc.set(name, (acc.get(name) ?? 0) + 1) }
+    return acc
+  }, new Map<string, number>())
+  const missedList = [...missed].sort((a, b) => b[1] - a[1]).slice(0, 4)
+  const nextFirst = !!done && !suggestions.some((x) => x.primary)
   // Em pausa, a partitura mostra tudo o que já foi tocado: os erros ficam à vista para escolher o trecho.
   const marks = phase === 'done' || phase === 'paused' ? view.review : active ? view.marks : {}
   const best = options && options.voice !== 'both' ? progress?.voices?.[options.voice] : progress
@@ -222,7 +236,7 @@ export function StudyScreen({ id }: { id: string }) {
           <p className="text-xs text-sub">Estudo guiado · p. {study.page}{study.author && ` · ${study.author}`}</p>
           <h1 className="text-lg font-semibold">{study.title}{options && options.voice !== 'both' && <span className="font-normal text-sub"> · {voiceName[options.voice]}</span>}{selection && <span className="font-normal text-sub"> · {rangeName(selection)}</span>}</h1>
         </div>
-        {options?.mode === 'mic' && view.attempts > 0 && <span className="font-mono text-lg text-accent">{Math.round(view.correct / view.attempts * 100)}%</span>}
+        {options?.mode === 'mic' && view.attempts > 0 && phase !== 'done' && <span className="font-mono text-lg text-accent">{Math.round(view.correct / view.attempts * 100)}%</span>}
         <button type="button" onClick={close} aria-label={active || phase === 'done' ? 'Fechar a prática' : 'Voltar'} title={active || phase === 'done' ? 'Fechar a prática' : 'Voltar'} className="grid size-11 shrink-0 place-items-center rounded-lg text-sub hover:bg-surface"><IconX /></button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -256,7 +270,7 @@ export function StudyScreen({ id }: { id: string }) {
       </div>}
       <p className="text-xs leading-relaxed text-sub">{study.polyphonic && options?.mode === 'mic' ? `O microfone confere só a ${voiceName[options.voice === 'bass' ? 'bass' : 'upper']} (a outra fica clara na pauta). Toque só ela; depois, a outra. Juntas, as duas vozes não recebem correção.` : study.polyphonic && options?.voice === 'both' ? 'Baixo e melodia soam juntos. Para receber correção pelo microfone, pratique uma voz de cada vez.' : options?.mode === 'mic' ? options.tempo === 'free' ? 'A pauta espera a nota certa, na oitava certa. O ritmo fica livre.' : 'Toque no pulso. O microfone confere a nota e o ataque; corda e dedos são indicações.' : options?.mode === 'listen' ? 'Ouça o exercício completo, incluindo as repetições.' : 'Toque acompanhando o cursor. A prática é registrada sem avaliação de acerto.'}</p>
     </div>}
-    {!active && <div className="flex flex-wrap items-center gap-2 text-xs text-sub">
+    {!active && phase !== 'done' && <div className="flex flex-wrap items-center gap-2 text-xs text-sub">
       <span>Trecho:</span>
       <Segmented label="Trecho" size="sm" value={selection ? sectionOf(selection) ? `${selection.from}-${selection.to}` : 'custom' : 'all'}
         onChange={(v) => { if (v === 'all') choose(null); else if (v !== 'custom') { const [from, to] = v.split('-').map(Number); choose({ from, to }) } }}
@@ -269,12 +283,33 @@ export function StudyScreen({ id }: { id: string }) {
       <p className="mt-2 break-words text-xs text-sub">{error}</p>
       {phase === 'error' && <Button className="mt-3" onClick={() => void start()}>tentar de novo</Button>}
     </div>}
-    {phase === 'done' && <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-accent/40 bg-surface p-4" aria-label="Resultado do estudo">
-      <div className="min-w-0"><h2 className="font-semibold">{last?.options.mode === 'listen' ? 'Escuta concluída' : last?.range ? `${rangeName(last.range)} concluído` : 'Prática concluída'}</h2>
-        <p className="mt-1 text-sm text-sub">{measured ? `${view.correct} de ${view.attempts} notas certas na primeira tentativa. ${advice}` : last?.options.mode === 'listen' ? 'Agora experimente tocar no seu andamento.' : 'Você percorreu a partitura com o metrônomo.'}</p></div>
+    {phase === 'done' && <section className="flex flex-col gap-4 rounded-xl border border-accent/40 bg-surface p-5" aria-label="Resultado do estudo">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+        {accuracy !== undefined && <div className="flex flex-col">
+          <span className={cx('font-mono text-5xl font-semibold leading-none', accuracy >= 0.9 ? 'text-ok' : accuracy >= 0.6 ? 'text-accent' : 'text-err')}>{Math.round(accuracy * 100)}%</span>
+          <span className="mt-2 text-sm text-sub">{view.correct} de {view.attempts} notas certas</span>
+          {best?.bestAccuracy !== undefined && best.bestAccuracy > accuracy + 0.005 && <span className="text-xs text-sub">seu melhor: {Math.round(best.bestAccuracy * 100)}%</span>}
+        </div>}
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{verdict}</h2>
+            {(missedList.length > 0 || view.timing) && <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              {missedList.length > 0 && <div className="flex gap-2"><dt className="text-sub">notas com erro</dt><dd>{missedList.map(([n, c]) => `${n}${c > 1 ? ` ×${c}` : ''}`).join(' · ')}</dd></div>}
+              {view.timing && <div className="flex gap-2"><dt className="text-sub">no pulso</dt><dd>±{view.timing.spread} ms{Math.abs(view.timing.mean) >= 15 ? ` · ${Math.abs(view.timing.mean)} ms ${view.timing.mean < 0 ? 'adiantado' : 'atrasado'}` : ' · sem tendência'}</dd></div>}
+            </dl>}
+          </div>
+          {parts.length > 1 && <ul className="flex max-w-md flex-col gap-1.5" aria-label="Acerto por parte">
+            {parts.map((p) => <li key={p.section.title} className="grid grid-cols-[8.5rem_1fr_3rem] items-center gap-3 text-xs">
+              <span className={cx('truncate', p.ok < p.total ? 'text-text' : 'text-sub')}>{p.section.title}</span>
+              <span className="h-1.5 overflow-hidden rounded-full bg-line"><span className={cx('block h-full rounded-full', p.ok === p.total ? 'bg-ok' : p.ok / p.total >= 0.6 ? 'bg-accent' : 'bg-err')} style={{ width: `${(p.ok / p.total) * 100}%` }} /></span>
+              <span className="text-right font-mono text-sub">{p.ok}/{p.total}</span>
+            </li>)}
+          </ul>}
+        </div>
+      </div>
       <div className="flex flex-wrap gap-2">
         {suggestions.map((s) => <Button key={s.label} variant={s.primary ? 'primary' : undefined} onClick={s.run}>{s.label}</Button>)}
-        {!suggestions.length && next && <Button onClick={() => startGuidedStudy(next.id)}>próximo <IconArrowRight /></Button>}
+        {next && <Button variant={nextFirst ? 'primary' : undefined} onClick={() => startGuidedStudy(next.id)}>próximo: {next.title} <IconArrowRight /></Button>}
         <Button variant="ghost" onClick={() => { setView(EMPTY_VIEW); setPhase('ready') }}>ajustes</Button>
       </div>
     </section>}
@@ -289,6 +324,6 @@ export function StudyScreen({ id }: { id: string }) {
       <div>{view.fret && <FretHint fret={view.fret} />}</div>
     </div>}
     {mic && <MicMeter mic={mic} />}
-    {!active && <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-sub"><span>Iniciação ao violão · livro p. {study.page} / PDF p. {study.page - 2}</span><span className="flex gap-1">{phase === 'done' && next && suggestions.length > 0 && <Button variant="ghost" onClick={() => startGuidedStudy(next.id)}>próximo estudo</Button>}<Button variant="ghost" onClick={leave}>todos os estudos</Button></span></footer>}
+    {!active && <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-sub"><span>Iniciação ao violão · livro p. {study.page} / PDF p. {study.page - 2}</span><Button variant="ghost" onClick={leave}>todos os estudos</Button></footer>}
   </div>
 }

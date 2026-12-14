@@ -185,3 +185,18 @@ test('reiniciar outro trecho pela seta: volta ao início dele e julga dali em di
   expect(s.controller.judge.attempts).toBe(16)
   s.controller.dispose()
 })
+
+test('no pulso: desvio médio dos ataques certos (atrasado é positivo)', () => {
+  const s = setup('corda-6', { mode: 'mic', tempo: 'metronome', bpm: 60, loops: 1, voice: 'both' })
+  const base = 104.15
+  for (const n of s.controller.notes.slice(0, 6)) {
+    s.tick(base + n.at + 0.03)
+    s.play(midiOf(parseNote(n.note!)) - 12)
+  }
+  expect(s.view.mock.calls.at(-1)![0].timing).toEqual({ mean: 30, spread: 0 })
+  const free = setup('corda-6', { mode: 'mic', tempo: 'free', bpm: 60, loops: 1, voice: 'both' })
+  for (const n of free.controller.notes.slice(0, 6)) free.play(midiOf(parseNote(n.note!)) - 12)
+  expect(free.view.mock.calls.at(-1)![0].timing).toBeNull()
+  s.controller.dispose()
+  free.controller.dispose()
+})
