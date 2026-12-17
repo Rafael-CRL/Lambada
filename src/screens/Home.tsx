@@ -34,13 +34,17 @@ export function Home() {
 
   return (
     <div className="flex min-h-[70dvh] flex-col items-center justify-center gap-10">
-      <div className="grid w-full max-w-3xl gap-4 sm:grid-cols-2">
+      <div className="grid w-full max-w-4xl gap-4 sm:grid-cols-6">
         <TopicTile topic="teoria" subtitle="do zero, passo a passo" art={<TheoryArt />} />
         <TopicTile topic="pauta" subtitle="à vontade, fora da trilha" art={<StaffArt />} />
         <TopicTile topic="violao" subtitle="achar no braço" art={<FretArt />} />
-        <button type="button" onClick={() => navigate({ name: 'studies' })} className="group flex aspect-[4/3] flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface">
+        <button type="button" onClick={() => navigate({ name: 'studies' })} className="group flex aspect-[4/3] sm:col-span-2 sm:col-start-2 flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface">
           <span className="w-2/3 text-sub transition-colors duration-150 group-hover:text-accent"><StudyArt /></span>
           <span className="flex flex-col items-center gap-1 text-center"><span className="text-2xl font-semibold tracking-tight sm:text-[1.7rem]">Estudo guiado</span><span className="text-sm text-sub">dos exercícios às primeiras peças</span></span>
+        </button>
+        <button type="button" onClick={() => navigate({ name: 'solfege' })} className="group flex aspect-[4/3] flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface sm:col-span-2">
+          <span className="w-2/3 text-sub transition-colors duration-150 group-hover:text-accent"><SolfegeArt /></span>
+          <span className="flex flex-col items-center gap-1 text-center"><span className="text-2xl font-semibold tracking-tight sm:text-[1.7rem]">Solfejo</span><span className="text-sm text-sub">cantar a nota certa</span></span>
         </button>
       </div>
       {resume && (
@@ -51,6 +55,19 @@ export function Home() {
       )}
     </div>
   )
+}
+
+/** Solfejo: pauta com três notas e uma onda de voz. */
+function SolfegeArt() {
+  return <svg viewBox="0 0 120 56" className="w-full" aria-hidden="true">
+    <g stroke="currentColor" strokeWidth={1.2} opacity={0.5}>{[10, 19, 28, 37, 46].map((y) => <line key={y} x1={0} x2={120} y1={y} y2={y} />)}</g>
+    <g fill="currentColor">
+      <ellipse cx={24} cy={41.5} rx={5.6} ry={4} transform="rotate(-20 24 41.5)" /><rect x={28.6} y={14} width={1.6} height={27} />
+      <ellipse cx={52} cy={32.5} rx={5.6} ry={4} transform="rotate(-20 52 32.5)" /><rect x={56.6} y={5} width={1.6} height={27} />
+      <ellipse cx={80} cy={23.5} rx={5.6} ry={4} transform="rotate(-20 80 23.5)" /><rect x={84.6} y={-3} width={1.6} height={27} />
+    </g>
+    <path d="M98 28q3-9 6 0t6 0t6 0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
+  </svg>
 }
 
 function StudyArt() {
@@ -69,7 +86,7 @@ function TopicTile({ topic, subtitle, art }: { topic: Topic; subtitle: string; a
     <button
       type="button"
       onClick={() => navigate({ name: 'topic', topic })}
-      className="group flex aspect-[4/3] flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface"
+      className="group flex aspect-[4/3] flex-col items-center justify-center gap-5 rounded-2xl bg-surface/60 p-6 transition-colors duration-150 hover:bg-surface sm:col-span-2"
     >
       <span className="w-2/3 text-sub transition-colors duration-150 group-hover:text-accent">{art}</span>
       <span className="flex flex-col items-center gap-1 text-center">

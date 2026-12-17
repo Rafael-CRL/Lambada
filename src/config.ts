@@ -200,3 +200,27 @@ export const UI = {
   /** Duração das transições de feedback (ms). */
   feedbackMs: 160,
 } as const
+
+/** Solfejo: a voz canta o que o piano tocou e o app confere a altura. Notas em MIDI soando. */
+export const SOLFEGE = {
+  /** Extensão usada nas frases (voz de baixo): E2 a C4. */
+  low: 'E2',
+  high: 'C4',
+  /** Onde a primeira nota de uma frase de várias notas prefere cair (grave habitual e confortável). */
+  comfortLow: 'C3',
+  comfortHigh: 'F3',
+  /** Quanto tempo a nota cantada precisa ficar na altura certa para valer (s). */
+  hold: 0.35,
+  /** Falha de leitura (respiro, consoante) tolerada sem zerar a contagem (s). */
+  grace: 0.15,
+  /** Tempo máximo para alcançar cada nota antes de seguir (s). */
+  noteTimeout: 6,
+  /** Silêncio depois do piano, para o microfone não ouvir a cauda do som (s). */
+  afterPiano: 0.6,
+  /** Entrada mínima (RMS) e clareza mínima do detector para aceitar uma leitura da voz. */
+  minRms: 0.008,
+  minClarity: 0.8,
+  /** Tolerâncias escolhíveis (cents) e a padrão. */
+  tolerances: [50, 25] as const,
+  defaultTolerance: 50 as number,
+} as const

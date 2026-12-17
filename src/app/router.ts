@@ -15,6 +15,7 @@ export type Route =
   | { name: 'record' }
   | { name: 'scaleTest' }
   | { name: 'studies' }
+  | { name: 'solfege' }
   | { name: 'study'; id: string; run: number }
 
 export function parseHash(hash: string): Route {
@@ -24,6 +25,8 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case 'estudos':
       return { name: 'studies' }
+    case 'solfejo':
+      return { name: 'solfege' }
     case 'estudo':
       return parts[1] && studyById(parts[1]) ? { name: 'study', id: parts[1], run } : { name: 'studies' }
     case 'play':
@@ -55,6 +58,8 @@ export function routeHash(r: Route): string {
   switch (r.name) {
     case 'studies':
       return '#/estudos'
+    case 'solfege':
+      return '#/solfejo'
     case 'study':
       return `#/estudo/${r.id}${r.run ? `?run=${r.run}` : ''}`
     case 'home':

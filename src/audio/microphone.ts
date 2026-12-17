@@ -1,7 +1,7 @@
-import { DETECTION } from '../config'
-import { midiOf, midiToFreq, parseNote } from '../domain/notes'
+import { DETECTION, SOLFEGE } from '../config'
+import { freqToMidiFloat, midiOf, midiToFreq, parseNote } from '../domain/notes'
 import { audioContext, outputLatency, recreateAudioContext } from './clock'
-import { createPitchDetector } from './pitch'
+import { createPitchDetector, type PitchDetector } from './pitch'
 import { NoteTracker, type LiveReading, type TrackerEvent } from './tracker'
 
 /**
@@ -11,6 +11,7 @@ import { NoteTracker, type LiveReading, type TrackerEvent } from './tracker'
 export class Microphone {
   private buffer: Float32Array<ArrayBuffer>
   private tracker: NoteTracker
+  private voiceDetector: PitchDetector | null = null
   /** s a subtrair do tempo de contexto para chegar ao relógio do app */
   readonly compensation: number
 
@@ -83,6 +84,21 @@ export class Microphone {
       if (e.type === 'note') e.onsetTime -= c
     }
     return events
+  }
+
+  /**
+   * Altura da voz agora, em MIDI fracionário soando (null sem voz ou sem clareza).
+   * O canto não tem ataque: lê o que está soando, sem passar pelo rastreador de notas.
+   */
+  voicePitch(): number | null {
+    this.analyser.getFloatTimeDomainData(this.buffer)
+    let sum = 0
+    for (let i = 0; i < this.buffer.length; i++) sum += this.buffer[i] * this.buffer[i]
+    if (Math.sqrt(sum / this.buffer.length) < SOLFEGE.minRms) return null
+    this.voiceDetector ??= createPitchDetector()
+    const r = this.voiceDetector.detect(this.buffer, audioContext().sampleRate)
+    if (!r || r.clarity < SOLFEGE.minClarity || r.freq < DETECTION.minFreq || r.freq > DETECTION.maxFreq) return null
+    return freqToMidiFloat(r.freq)
   }
 
   /** Liga a entrada crua (a mesma que o detector ouve) a outro nó: o gravador de testes. */
