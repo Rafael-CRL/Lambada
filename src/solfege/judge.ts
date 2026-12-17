@@ -49,6 +49,10 @@ export class SingJudge {
   get index() { return this.results.length }
   get done() { return this.results.length >= this.targets.length }
   get target(): number | null { return this.done ? null : this.targets[this.index] }
+  get tolerance() { return this.o.tolerance }
+  get hold() { return this.o.hold }
+  /** Desde quando a voz está sustentando a altura certa (s), ou null. */
+  get streakSince(): number | null { return this.streakStart }
   get reached() { return this.results.filter((r) => r.status === 'ok').length }
 
   /** Uma leitura (MIDI fracionário, ou null sem voz) no instante `time` (s). Devolve o resultado da nota se ela acabou agora. */

@@ -21,6 +21,16 @@ export const DIRECTIONS: { value: Direction; label: string }[] = [
 export const LEAPS: { value: Leap; label: string }[] = [
   { value: 'step', label: 'Graus conjuntos' }, { value: 'third', label: 'Terças' }, { value: 'free', label: 'Livre' },
 ]
+/** Tipos de frase prontos: direção e saltos juntos, numa escolha só. */
+export const PRESETS: { id: string; label: string; direction: Direction; leap: Leap; hint: string }[] = [
+  { id: 'up', label: 'Escala ↑', direction: 'up', leap: 'step', hint: 'subindo, de grau em grau' },
+  { id: 'down', label: 'Escala ↓', direction: 'down', leap: 'step', hint: 'descendo, de grau em grau' },
+  { id: 'thirds', label: 'Terças', direction: 'mix', leap: 'third', hint: 'saltos de terça, subindo e descendo' },
+  { id: 'mix', label: 'Misto', direction: 'mix', leap: 'step', hint: 'sobe e desce, de grau em grau' },
+  { id: 'free', label: 'Saltos', direction: 'mix', leap: 'free', hint: 'saltos de tamanhos variados' },
+]
+export const presetOf = (o: Pick<PhraseOptions, 'direction' | 'leap'>) => PRESETS.find((p) => p.direction === o.direction && p.leap === o.leap)
+
 export const DEFAULT_PHRASE: PhraseOptions = { size: 'bar1', direction: 'up', leap: 'step' }
 
 const NATURAL_PITCH_CLASSES = new Set([0, 2, 4, 5, 7, 9, 11])

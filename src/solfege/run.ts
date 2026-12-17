@@ -40,6 +40,9 @@ export class SolfegeRun {
   private view: RunView
   private ended = false
   private beat: number
+  /** leituras da voz dos últimos segundos, para o gráfico (null = sem voz ou microfone mudo) */
+  readonly trace: { t: number; midi: number | null }[] = []
+  private lastTarget: number | null = null
 
   constructor(private d: {
     targets: number[]
@@ -72,6 +75,16 @@ export class SolfegeRun {
     this.stops.push(scheduleNote(target, now + 0.05, HEAR, 'piano', 0.85))
     this.muteUntil = now + 0.05 + HEAR + SOLFEGE.afterPiano
     this.judge.restartWindow(this.muteUntil)
+  }
+
+  /** O que o gráfico precisa desenhar agora. */
+  frame() {
+    const now = audioContext().currentTime
+    const target = this.judge.target ?? this.lastTarget
+    return {
+      now, target, tolerance: this.judge.tolerance, hold: this.judge.hold, since: this.judge.streakSince,
+      waiting: now < this.muteUntil, trace: this.trace,
+    }
   }
 
   skip() {
@@ -111,6 +124,9 @@ export class SolfegeRun {
     if (result) this.afterNote(now, result)
     // durante a pausa, o resultado da nota anterior fica na tela
     const waiting = now < this.muteUntil
+    this.trace.push({ t: now, midi: waiting ? null : midi })
+    while (this.trace.length && this.trace[0].t < now - 6) this.trace.shift()
+    this.lastTarget = this.judge.target ?? this.lastTarget
     this.view = {
       phase: 'singing', index: Math.min(this.judge.index, this.d.targets.length - 1), live: midi,
       results: [...this.judge.results], hold: waiting ? 0 : this.judge.holdProgress(now), last: waiting ? this.view.last : null,
@@ -122,6 +138,8 @@ export class SolfegeRun {
   /** Uma nota foi julgada: pausa para ver o resultado, depois a próxima começa a valer. */
   private afterNote(now: number, result: NoteResult | null) {
     this.muteUntil = now + SOLFEGE.dwell
+    // o gráfico recomeça a cada nota: o histórico da anterior não se mistura com a nova faixa
+    this.trace.length = 0
     this.judge.restartWindow(this.muteUntil)
     this.view = { ...this.view, last: result, results: [...this.judge.results], index: Math.min(this.judge.index, this.d.targets.length - 1), hold: 0 }
   }
