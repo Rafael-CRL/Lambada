@@ -209,12 +209,17 @@ export const SOLFEGE = {
   /** Onde a primeira nota de uma frase de várias notas prefere cair (grave habitual e confortável). */
   comfortLow: 'C3',
   comfortHigh: 'F3',
-  /** Quanto tempo a nota cantada precisa ficar na altura certa para valer (s). */
-  hold: 0.35,
+  /** Quanto tempo a nota cantada precisa ficar, sem sair da altura, para valer (s): padrão e opções. */
+  hold: 1,
+  holds: [0.5, 1, 2] as const,
   /** Falha de leitura (respiro, consoante) tolerada sem zerar a contagem (s). */
-  grace: 0.15,
+  grace: 0.2,
+  /** Altura errada (fora da tolerância) tolerada sem zerar a contagem (s): só o ruído de um quadro. */
+  offGrace: 0.08,
+  /** Pausa depois de cada nota, com o resultado à vista, antes de a próxima começar a valer (s). */
+  dwell: 1,
   /** Tempo máximo para alcançar cada nota antes de seguir (s). */
-  noteTimeout: 6,
+  noteTimeout: 8,
   /** Silêncio depois do piano, para o microfone não ouvir a cauda do som (s). */
   afterPiano: 0.6,
   /** Entrada mínima (RMS) e clareza mínima do detector para aceitar uma leitura da voz. */

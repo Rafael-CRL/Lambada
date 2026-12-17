@@ -12,8 +12,8 @@ export interface NoteResult {
   cents: number | null
 }
 
-export interface JudgeOptions { tolerance: number; hold: number; grace: number; timeout: number }
-export const defaultJudgeOptions = (tolerance: number = SOLFEGE.defaultTolerance): JudgeOptions => ({ tolerance, hold: SOLFEGE.hold, grace: SOLFEGE.grace, timeout: SOLFEGE.noteTimeout })
+export interface JudgeOptions { tolerance: number; hold: number; grace: number; offGrace: number; timeout: number }
+export const defaultJudgeOptions = (tolerance: number = SOLFEGE.defaultTolerance, hold: number = SOLFEGE.hold): JudgeOptions => ({ tolerance, hold, grace: SOLFEGE.grace, offGrace: SOLFEGE.offGrace, timeout: SOLFEGE.noteTimeout })
 
 /** Janela final (s) usada para dizer o que foi cantado numa nota perdida. */
 const LAST_HEARD = 1.2
@@ -26,7 +26,9 @@ const median = (xs: number[]) => {
 
 /**
  * Confere nota a nota se a voz alcançou a altura: a nota vale quando fica dentro
- * da tolerância por `hold` segundos seguidos (com `grace` de falha de leitura).
+ * da tolerância por `hold` segundos SEGUIDOS. Sair da altura (nota errada, deslize)
+ * zera a contagem quase na hora (`offGrace`); só uma falha de leitura (respiro,
+ * consoante) tem a folga maior de `grace`. Passar pela altura no meio de um erro não vale.
  * Sem acerto em `timeout` s, ou ao pular, a nota fica com o que foi ouvido.
  * Depois de uma nota, a seguinte só começa a contar quando a voz sai da altura
  * dela: segurar o som anterior não pode valer a próxima nota.
@@ -68,15 +70,20 @@ export class SingJudge {
         const c = median(this.streak)
         return this.finish(time, { target, status: 'ok', sung: target + c / 100, cents: c })
       }
-    } else if (this.streakStart !== null && time - this.lastIn > this.o.grace) {
+    } else if (this.streakStart !== null && time - this.lastIn > (midi === null ? this.o.grace : this.o.offGrace)) {
       this.streakStart = null
       this.streak = []
     }
     return this.timedOut(time)
   }
 
-  setTolerance(cents: number) {
-    this.o = { ...this.o, tolerance: cents }
+  setOptions(patch: Partial<Pick<JudgeOptions, 'tolerance' | 'hold'>>) {
+    this.o = { ...this.o, ...patch }
+  }
+
+  /** Quanto da sustentação já foi cumprido na nota atual (0–1). */
+  holdProgress(time: number): number {
+    return this.streakStart === null ? 0 : Math.min(1, (time - this.streakStart) / this.o.hold)
   }
 
   /** Recomeça a contagem da nota atual (depois de ouvir a referência): o tempo de espera não conta. */

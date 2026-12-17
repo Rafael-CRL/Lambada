@@ -64,7 +64,7 @@ describe('phraseStudy', () => {
 
 describe('SingJudge', () => {
   const E2 = LOW
-  const opts = defaultJudgeOptions(50)
+  const opts = defaultJudgeOptions(50, 0.35)
   /** frames a 60 Hz */
   const feed = (j: SingJudge, from: number, to: number, midi: number | null) => {
     let last = null
@@ -88,8 +88,38 @@ describe('SingJudge', () => {
     expect(far.skip(0.7)).toMatchObject({ status: 'err' })
   })
   it('tolerância de 25 cents é mais rigorosa', () => {
-    const j = new SingJudge([E2], defaultJudgeOptions(25), 0)
+    const j = new SingJudge([E2], defaultJudgeOptions(25, 0.35), 0)
     expect(feed(j, 0, 0.6, E2 + 0.4)).toBeNull()
+  })
+  it('sustentação padrão: 1 s seguido; menos que isso não vale', () => {
+    const j = new SingJudge([E2], defaultJudgeOptions(50), 0)
+    expect(feed(j, 0, 0.9, E2)).toBeNull()
+    expect(feed(j, 0.9, 1.1, E2)?.status).toBe('ok')
+  })
+  it('passar pela altura num deslize ou no meio de um erro não vale', () => {
+    const j = new SingJudge([E2 + 5], defaultJudgeOptions(50), 0)
+    // desliza de E2 a A2 em 1 s: cruza a nota (A2 ± 50 ¢) em ~0,2 s
+    let r = null
+    for (let t = 0; t <= 1.5; t += 1 / 60) { const midi = E2 + Math.min(7, t * 7) ; r = j.update(t, midi) ?? r }
+    expect(r).toBeNull()
+  })
+  it('um quadro errado no meio da nota zera a contagem; um respiro curto não', () => {
+    const blip = new SingJudge([E2], defaultJudgeOptions(50), 0)
+    feed(blip, 0, 0.8, E2)
+    feed(blip, 0.8, 1, E2 + 3) // erra por 0,2 s: zera
+    expect(feed(blip, 1, 1.8, E2)).toBeNull()
+    expect(feed(blip, 1.8, 2.2, E2)?.status).toBe('ok')
+    const breath = new SingJudge([E2], defaultJudgeOptions(50), 0)
+    feed(breath, 0, 0.5, E2)
+    feed(breath, 0.5, 0.6, null) // respiro curto
+    expect(feed(breath, 0.6, 1.2, E2)?.status).toBe('ok')
+  })
+  it('progresso da sustentação sobe e zera ao sair da altura', () => {
+    const j = new SingJudge([E2], defaultJudgeOptions(50), 0)
+    feed(j, 0, 0.5, E2)
+    expect(j.holdProgress(0.5)).toBeCloseTo(0.5, 1)
+    feed(j, 0.5, 0.8, E2 + 3)
+    expect(j.holdProgress(0.8)).toBe(0)
   })
   it('uma falha curta de leitura não zera a contagem; uma longa zera', () => {
     const short = new SingJudge([E2], opts, 0)
@@ -99,11 +129,11 @@ describe('SingJudge', () => {
     feed(long, 0, 0.2, E2); feed(long, 0.2, 0.5, null)
     expect(feed(long, 0.5, 0.7, E2)).toBeNull()
   })
-  it('sem acerto em 6 s, a nota fica com o que foi ouvido; sem nada ouvido, "none"', () => {
+  it('sem acerto no tempo limite, a nota fica com o que foi ouvido; sem nada ouvido, "none"', () => {
     const heard = new SingJudge([E2], opts, 0)
-    expect(feed(heard, 0, 6.1, E2 + 3)).toMatchObject({ status: 'err', cents: expect.closeTo(300, 0) })
+    expect(feed(heard, 0, 8.1, E2 + 3)).toMatchObject({ status: 'err', cents: expect.closeTo(300, 0) })
     const silent = new SingJudge([E2], opts, 0)
-    expect(feed(silent, 0, 6.1, null)).toMatchObject({ status: 'none', sung: null })
+    expect(feed(silent, 0, 8.1, null)).toMatchObject({ status: 'none', sung: null })
   })
   it('o que "cantou" mostra o último trecho, não a cauda da nota anterior', () => {
     const j = new SingJudge([E2 + 2], opts, 0)

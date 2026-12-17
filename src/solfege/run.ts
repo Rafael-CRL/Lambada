@@ -12,6 +12,10 @@ export interface RunView {
   /** altura cantada agora (MIDI fracionário), ou null */
   live: number | null
   results: NoteResult[]
+  /** sustentação cumprida da nota atual, 0–1 */
+  hold: number
+  /** a nota que acabou de ser julgada, mostrada durante a pausa; null fora dela */
+  last: NoteResult | null
 }
 
 /** Um segundo e pouco: o suficiente para ouvir a nota de referência. */
@@ -42,12 +46,13 @@ export class SolfegeRun {
     bpm: number
     mic: Microphone | null
     tolerance: number
+    hold: number
     onView: (v: RunView) => void
     onEnd: () => void
   }) {
     this.beat = d.targets.length === 1 ? SINGLE : 60 / d.bpm
-    this.judge = new SingJudge(d.targets, defaultJudgeOptions(d.tolerance))
-    this.view = { phase: 'listening', index: 0, live: null, results: [] }
+    this.judge = new SingJudge(d.targets, defaultJudgeOptions(d.tolerance, d.hold))
+    this.view = { phase: 'listening', index: 0, live: null, results: [], hold: 0, last: null }
   }
 
   start() {
@@ -71,15 +76,16 @@ export class SolfegeRun {
 
   skip() {
     if (this.view.phase !== 'singing') return
-    this.judge.skip(audioContext().currentTime)
-    this.view = { ...this.view, index: Math.min(this.judge.index, this.d.targets.length - 1), results: [...this.judge.results] }
+    const now = audioContext().currentTime
+    if (now < this.muteUntil) return // pausa entre notas: nada a pular
+    this.afterNote(now, this.judge.skip(now))
     this.emit(true)
     if (this.judge.done) this.end()
   }
 
-  /** Muda a tolerância no meio da tentativa. */
-  setTolerance(cents: number) {
-    this.judge.setTolerance(cents)
+  /** Muda tolerância ou sustentação no meio da tentativa. */
+  setOptions(patch: { tolerance?: number; hold?: number }) {
+    this.judge.setOptions(patch)
   }
 
   dispose() {
@@ -100,17 +106,31 @@ export class SolfegeRun {
     if (!this.d.mic) { this.end(); return }
     if (this.view.phase === 'listening') this.judge.restartWindow(Math.max(now, this.muteUntil))
     const midi = now < this.muteUntil ? null : this.d.mic.voicePitch()
-    if (now >= this.muteUntil) this.judge.update(now, midi)
-    this.view = { phase: 'singing', index: Math.min(this.judge.index, this.d.targets.length - 1), live: midi, results: [...this.judge.results] }
-    this.emit()
-    if (this.judge.done) this.end()
+    let result: NoteResult | null = null
+    if (now >= this.muteUntil) result = this.judge.update(now, midi)
+    if (result) this.afterNote(now, result)
+    // durante a pausa, o resultado da nota anterior fica na tela
+    const waiting = now < this.muteUntil
+    this.view = {
+      phase: 'singing', index: Math.min(this.judge.index, this.d.targets.length - 1), live: midi,
+      results: [...this.judge.results], hold: waiting ? 0 : this.judge.holdProgress(now), last: waiting ? this.view.last : null,
+    }
+    this.emit(result !== null)
+    if (this.judge.done && !waiting) this.end()
+  }
+
+  /** Uma nota foi julgada: pausa para ver o resultado, depois a próxima começa a valer. */
+  private afterNote(now: number, result: NoteResult | null) {
+    this.muteUntil = now + SOLFEGE.dwell
+    this.judge.restartWindow(this.muteUntil)
+    this.view = { ...this.view, last: result, results: [...this.judge.results], index: Math.min(this.judge.index, this.d.targets.length - 1), hold: 0 }
   }
 
   private end() {
     if (this.ended) return
     this.ended = true
     this.loop.stop()
-    this.view = { ...this.view, phase: 'done', live: null, results: [...this.judge.results] }
+    this.view = { ...this.view, phase: 'done', live: null, hold: 0, last: null, results: [...this.judge.results] }
     this.d.onView(this.view)
     this.d.onEnd()
   }

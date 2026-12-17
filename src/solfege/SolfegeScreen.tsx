@@ -15,8 +15,8 @@ import { DEFAULT_PHRASE, DIRECTIONS, flat, generatePhrase, LEAPS, phraseStudy, S
 import { SolfegeRun, type RunView } from './run'
 
 type Phase = 'ready' | 'opening' | 'listening' | 'singing' | 'done' | 'error'
-interface Options extends PhraseOptions { bpm: number; tolerance: number }
-const DEFAULTS: Options = { ...DEFAULT_PHRASE, bpm: 72, tolerance: SOLFEGE.defaultTolerance }
+interface Options extends PhraseOptions { bpm: number; tolerance: number; hold: number }
+const DEFAULTS: Options = { ...DEFAULT_PHRASE, bpm: 72, tolerance: SOLFEGE.defaultTolerance, hold: SOLFEGE.hold }
 const OPTIONS_KEY = 'solfege-options'
 const LETTERS_KEY = 'guided-letters'
 
@@ -93,7 +93,7 @@ export function SolfegeScreen() {
         mic.current = opened
       }
       const r = new SolfegeRun({
-        targets, bpm: options.bpm, mic: mic.current, tolerance: options.tolerance,
+        targets, bpm: options.bpm, mic: mic.current, tolerance: options.tolerance, hold: options.hold,
         onView: (v) => { if (generation.current === id) { setView(v); setPhase(v.phase) } },
         onEnd: () => { if (generation.current === id) { mic.current?.close(); mic.current = null } },
       })
@@ -113,7 +113,7 @@ export function SolfegeScreen() {
     const next = { ...options, ...patch }
     setOptions(next)
     save(next)
-    if (patch.tolerance !== undefined) run.current?.setTolerance(patch.tolerance)
+    if (patch.tolerance !== undefined || patch.hold !== undefined) run.current?.setOptions({ tolerance: patch.tolerance, hold: patch.hold })
     if (patch.size || patch.direction || patch.leap) { stop(); setBars(generatePhrase(next)) }
   }
   const another = () => { stop(); setBars(generatePhrase(options)) }
@@ -181,12 +181,13 @@ export function SolfegeScreen() {
       {options.size !== 'note' && <Segmented label="Direção" size="sm" value={options.direction} onChange={(direction) => change({ direction })} options={DIRECTIONS} />}
       {options.size !== 'note' && <Segmented label="Saltos" size="sm" value={options.leap} onChange={(leap) => change({ leap })} options={LEAPS} />}
       <Segmented label="Tolerância" size="sm" value={String(options.tolerance)} onChange={(v) => change({ tolerance: Number(v) })} options={SOLFEGE.tolerances.map((t) => ({ value: String(t), label: `±${t} ¢` }))} />
+      <Segmented label="Sustentação" size="sm" value={String(options.hold)} onChange={(v) => change({ hold: Number(v) })} options={SOLFEGE.holds.map((h) => ({ value: String(h), label: `${String(h).replace('.', ',')} s` }))} />
       {options.size !== 'note' && <Stepper label="BPM" value={options.bpm} min={40} max={120} step={4} format={(b) => `${b} bpm`} onChange={(bpm) => change({ bpm })} />}
       <button type="button" aria-pressed={letters} onClick={toggleLetters} title="A letra da nota (A–G) aparece na primeira vez que cada nota surge"
         className={cx('rounded-lg px-3 py-2 text-xs hover:bg-surface hover:text-text', letters ? 'bg-surface text-text' : 'text-sub')}>letras nas notas</button>
     </div>
 
-    {phase === 'ready' && <p className="max-w-3xl text-xs leading-relaxed text-sub">O piano toca a frase; depois você canta cada nota, na ordem, e o app confere se a altura bate. Cada nota vale depois de {SOLFEGE.hold.toString().replace('.', ',')} s na altura certa. Pela pauta, o som é uma oitava abaixo do escrito (como no violão).</p>}
+    {phase === 'ready' && <p className="max-w-3xl text-xs leading-relaxed text-sub">O piano toca a frase; depois você canta cada nota, na ordem, e o app confere se a altura bate. Cada nota só vale se você sustentar a altura certa por {String(options.hold).replace('.', ',')} s seguidos; sair dela zera a contagem. Pela pauta, o som é uma oitava abaixo do escrito (como no violão).</p>}
 
     {error && <div role="alert" className="rounded-xl bg-surface p-4 text-sm">
       <p>{phase === 'error' ? 'Não foi possível abrir o microfone. Você pode tentar de novo ou só ouvir a frase.' : 'Não foi possível concluir a operação.'}</p>
@@ -217,17 +218,17 @@ export function SolfegeScreen() {
     <GuidedScore study={study} view={scoreView} guide={false} letters={letters} running={active} marks={marks} selection={null}
       focus={null} below={phase === 'singing' ? 230 : 64} />
 
-    {phase === 'singing' && target !== null && <LivePitch target={target} live={view?.live ?? null} tolerance={options.tolerance} />}
+    {phase === 'singing' && target !== null && <LivePitch target={target} live={view?.live ?? null} tolerance={options.tolerance} hold={view?.hold ?? 0} last={view?.last ?? null} />}
   </div>
 }
 
-/** Nota cantada agora contra a pedida: nome, desvio e uma régua de ±1 semitom com a faixa de tolerância. */
-function LivePitch({ target, live, tolerance }: { target: number; live: number | null; tolerance: number }) {
+/** Nota cantada agora contra a pedida: nome, desvio, régua de ±1 semitom com a tolerância e a barra de sustentação. */
+function LivePitch({ target, live, tolerance, hold, last }: { target: number; live: number | null; tolerance: number; hold: number; last: NoteResult | null }) {
   const diff = live === null ? null : (live - target) * 100
   const within = diff !== null && Math.abs(diff) <= tolerance
   const nearest = live === null ? null : Math.round(live)
   const x = diff === null ? 50 : Math.max(2, Math.min(98, 50 + diff / 4))
-  return <div className="grid min-h-40 items-start gap-4 sm:grid-cols-[minmax(0,14rem)_1fr]" aria-live="off">
+  return <div className="grid min-h-44 items-start gap-4 sm:grid-cols-[minmax(0,14rem)_1fr]" aria-live="off">
     <div className="flex flex-col gap-1">
       <span className="text-xs text-sub">pedida</span>
       <span className="font-mono text-2xl font-semibold">{nameOf(target)}</span>
@@ -236,12 +237,23 @@ function LivePitch({ target, live, tolerance }: { target: number; live: number |
       <span className="font-mono text-sm text-sub">{diff === null ? 'cante a nota' : `${signed(diff)} da pedida`}</span>
     </div>
     <div className="flex flex-col gap-2 pt-2">
-      <div className="relative h-10 w-full max-w-xl rounded-lg bg-surface" role="img" aria-label="Altura cantada em relação à pedida">
-        <div className="absolute inset-y-0 rounded bg-ok/20" style={{ left: `${50 - tolerance / 4}%`, width: `${tolerance / 2}%` }} />
-        <div className="absolute inset-y-1 left-1/2 w-0.5 -translate-x-1/2 bg-sub/60" />
-        {diff !== null && <div className={cx('absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left] duration-100', within ? 'bg-ok' : 'bg-err')} style={{ left: `${x}%` }} />}
+      {last && <p role="status" className={cx('rounded-lg bg-surface px-4 py-3 text-lg font-semibold', last.status === 'ok' ? 'text-ok' : last.status === 'oct' ? 'text-oct' : 'text-err')}>
+        {nameOf(last.target)} · {last.status === 'ok' ? `alcançou ${signed(last.cents!)}` : last.status === 'oct' ? `cantou ${nameOf(last.sung!)}, oitava diferente` : last.status === 'err' ? `cantou ${nameOf(last.sung!)} ${signed(last.cents!)}` : 'não ouvi'}
+      </p>}
+      <div className={cx('flex flex-col gap-2', last && 'opacity-40')}>
+        <div className="relative h-10 w-full max-w-xl rounded-lg bg-surface" role="img" aria-label="Altura cantada em relação à pedida">
+          <div className="absolute inset-y-0 rounded bg-ok/20" style={{ left: `${50 - tolerance / 4}%`, width: `${tolerance / 2}%` }} />
+          <div className="absolute inset-y-1 left-1/2 w-0.5 -translate-x-1/2 bg-sub/60" />
+          {diff !== null && <div className={cx('absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left] duration-100', within ? 'bg-ok' : 'bg-err')} style={{ left: `${x}%` }} />}
+        </div>
+        <div className="flex max-w-xl justify-between font-mono text-[10px] text-sub"><span>−100 ¢</span><span>pedida</span><span>+100 ¢</span></div>
+        <div className="flex max-w-xl items-center gap-3">
+          <span className="w-20 text-xs text-sub">sustentar</span>
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Sustentação da nota" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hold * 100)}>
+            <div className="h-full rounded-full bg-ok transition-[width] duration-100" style={{ width: `${hold * 100}%` }} />
+          </div>
+        </div>
       </div>
-      <div className="flex max-w-xl justify-between font-mono text-[10px] text-sub"><span>−100 ¢</span><span>pedida</span><span>+100 ¢</span></div>
     </div>
   </div>
 }
