@@ -12,8 +12,8 @@ export interface NoteResult {
   cents: number | null
 }
 
-export interface JudgeOptions { tolerance: number; hold: number; grace: number; offGrace: number; timeout: number }
-export const defaultJudgeOptions = (tolerance: number = SOLFEGE.defaultTolerance, hold: number = SOLFEGE.hold): JudgeOptions => ({ tolerance, hold, grace: SOLFEGE.grace, offGrace: SOLFEGE.offGrace, timeout: SOLFEGE.noteTimeout })
+export interface JudgeOptions { tolerance: number; hold: number; grace: number; offGrace: number }
+export const defaultJudgeOptions = (tolerance: number = SOLFEGE.defaultTolerance, hold: number = SOLFEGE.hold): JudgeOptions => ({ tolerance, hold, grace: SOLFEGE.grace, offGrace: SOLFEGE.offGrace })
 
 /** Janela final (s) usada para dizer o que foi cantado numa nota perdida. */
 const LAST_HEARD = 1.2
@@ -29,22 +29,19 @@ const median = (xs: number[]) => {
  * da tolerância por `hold` segundos SEGUIDOS. Sair da altura (nota errada, deslize)
  * zera a contagem quase na hora (`offGrace`); só uma falha de leitura (respiro,
  * consoante) tem a folga maior de `grace`. Passar pela altura no meio de um erro não vale.
- * Sem acerto em `timeout` s, ou ao pular, a nota fica com o que foi ouvido.
+ * Não há limite de tempo: a nota espera até ser alcançada. Só ao pular ela fica com o que foi ouvido.
  * Depois de uma nota, a seguinte só começa a contar quando a voz sai da altura
  * dela: segurar o som anterior não pode valer a próxima nota.
  */
 export class SingJudge {
   readonly results: NoteResult[] = []
-  private windowStart = 0
   private streakStart: number | null = null
   private lastIn = 0
   private streak: number[] = []
   private heard: { time: number; midi: number }[] = []
   private armed = true
 
-  constructor(private targets: number[], private o: JudgeOptions, time = 0) {
-    this.windowStart = time
-  }
+  constructor(private targets: number[], private o: JudgeOptions, _time = 0) {}
 
   get index() { return this.results.length }
   get done() { return this.results.length >= this.targets.length }
@@ -64,7 +61,7 @@ export class SingJudge {
     if (midi !== null) this.heard.push({ time, midi })
     if (!this.armed) {
       if (!inTol) this.armed = true
-      return this.timedOut(time)
+      return null
     }
     if (inTol) {
       if (this.streakStart === null) this.streakStart = time
@@ -72,13 +69,13 @@ export class SingJudge {
       this.streak.push(cents!)
       if (time - this.streakStart >= this.o.hold) {
         const c = median(this.streak)
-        return this.finish(time, { target, status: 'ok', sung: target + c / 100, cents: c })
+        return this.finish({ target, status: 'ok', sung: target + c / 100, cents: c })
       }
     } else if (this.streakStart !== null && time - this.lastIn > (midi === null ? this.o.grace : this.o.offGrace)) {
       this.streakStart = null
       this.streak = []
     }
-    return this.timedOut(time)
+    return null
   }
 
   setOptions(patch: Partial<Pick<JudgeOptions, 'tolerance' | 'hold'>>) {
@@ -91,8 +88,7 @@ export class SingJudge {
   }
 
   /** Recomeça a contagem da nota atual (depois de ouvir a referência): o tempo de espera não conta. */
-  restartWindow(time: number) {
-    this.windowStart = time
+  restartWindow(_time: number) {
     this.streakStart = null
     this.streak = []
     this.heard = []
@@ -100,13 +96,7 @@ export class SingJudge {
 
   /** Pula a nota: fica com o que foi ouvido. */
   skip(time: number): NoteResult | null {
-    return this.target === null ? null : this.finish(time, this.missed(this.target, time))
-  }
-
-  private timedOut(time: number): NoteResult | null {
-    const target = this.target
-    if (target === null || time - this.windowStart < this.o.timeout) return null
-    return this.finish(time, this.missed(target, time))
+    return this.target === null ? null : this.finish(this.missed(this.target, time))
   }
 
   /** O que foi cantado: o último trecho (a cauda da nota anterior não conta); sem leitura nele, tudo o que se ouviu. */
@@ -120,9 +110,8 @@ export class SingJudge {
     return { target, status: octaves !== 0 && Math.abs(rest) <= this.o.tolerance ? 'oct' : 'err', sung, cents: d * 100 }
   }
 
-  private finish(time: number, r: NoteResult): NoteResult {
+  private finish(r: NoteResult): NoteResult {
     this.results.push(r)
-    this.windowStart = time
     this.streakStart = null
     this.streak = []
     this.heard = []

@@ -129,11 +129,19 @@ describe('SingJudge', () => {
     feed(long, 0, 0.2, E2); feed(long, 0.2, 0.5, null)
     expect(feed(long, 0.5, 0.7, E2)).toBeNull()
   })
-  it('sem acerto no tempo limite, a nota fica com o que foi ouvido; sem nada ouvido, "none"', () => {
+  it('não há limite de tempo: a nota espera até ser alcançada', () => {
+    const j = new SingJudge([E2], opts, 0)
+    expect(feed(j, 0, 60, E2 + 3)).toBeNull()
+    expect(feed(j, 60, 60.5, null)).toBeNull()
+    expect(feed(j, 60.5, 62, E2)?.status).toBe('ok')
+  })
+  it('ao pular, a nota fica com o que foi ouvido; sem nada ouvido, "none"', () => {
     const heard = new SingJudge([E2], opts, 0)
-    expect(feed(heard, 0, 8.1, E2 + 3)).toMatchObject({ status: 'err', cents: expect.closeTo(300, 0) })
+    feed(heard, 0, 3, E2 + 3)
+    expect(heard.skip(3)).toMatchObject({ status: 'err', cents: expect.closeTo(300, 0) })
     const silent = new SingJudge([E2], opts, 0)
-    expect(feed(silent, 0, 8.1, null)).toMatchObject({ status: 'none', sung: null })
+    feed(silent, 0, 3, null)
+    expect(silent.skip(3)).toMatchObject({ status: 'none', sung: null })
   })
   it('o que "cantou" mostra o último trecho, não a cauda da nota anterior', () => {
     const j = new SingJudge([E2 + 2], opts, 0)

@@ -218,8 +218,6 @@ export const SOLFEGE = {
   offGrace: 0.08,
   /** Pausa depois de cada nota, com o resultado à vista, antes de a próxima começar a valer (s). */
   dwell: 1,
-  /** Tempo máximo para alcançar cada nota antes de seguir (s). */
-  noteTimeout: 8,
   /** Silêncio depois do piano, para o microfone não ouvir a cauda do som (s). */
   afterPiano: 0.6,
   /** Entrada mínima (RMS) e clareza mínima do detector para aceitar uma leitura da voz. */
